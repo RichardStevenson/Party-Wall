@@ -1,0 +1,251 @@
+// The picture: above the wall the air, the wall with the station's name behind it, below the room, lit only by
+// what gets through. Drawn pixel by pixel into a 32-bit buffer (ImageData order: R, G, B, A in memory), in the
+// colours a 16-bit panel would show.
+import { W, CW, RH, COLS, ROWS, EMPTY, CRACKED, STATIC, THROUGH, PAD_W, BALL_R, M_ROWS, M_STAYS, M_BALL, M_MISS,
+  M_ALONE, MENU_LINE } from './game.js';
+import { glyph } from './font.js';
+
+// 8-bit channels squeezed through 5-6-5, as the panel has them
+export function rgb(r, g, b) {
+  r = Math.min(255, Math.max(0, r | 0)) >> 3; g = Math.min(255, Math.max(0, g | 0)) >> 2; b = Math.min(255, Math.max(0, b | 0)) >> 3;
+  return (0xff000000 | (((b << 3) | (b >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((r << 3) | (r >> 2))) >>> 0;
+}
+function from565(v) {
+  return rgb(((v >> 11) & 31) << 3, ((v >> 5) & 63) << 2, (v & 31) << 3);
+}
+
+const INK = {
+  brick: [], hot: [], light: [], air: [], room: [],
+  cream: rgb(255, 244, 214), mortar: from565(0x1041), static0: from565(0x2104), white: rgb(255, 255, 255),
+  menuOn: rgb(255, 244, 214), menuOff: rgb(150, 128, 100), menuHot: rgb(255, 170, 60), legend: rgb(92, 78, 62),
+  padTop: rgb(255, 250, 235), pad: rgb(214, 196, 160),
+};
+for (let i = 0; i < 32; i++) {
+  INK.brick[i] = rgb(34 + i * 5, 12 + i * 2, 10 + i);
+  INK.hot[i] = rgb(225 + i, 190 + i * 2, 110 + i * 4);
+  INK.light[i] = rgb(26 + i * 4, 12 + i * 3, 4 + (i * 3) / 2);
+  INK.air[i] = rgb(8 + i, 60 + i * 5, 70 + i * 5);
+}
+for (let i = 0; i < 65; i++) {
+  const j = Math.min(i, 63);
+  INK.room[i] = j < 24 ? rgb(5 + j * 2, 6 + (j * 3) / 2, 16 + j / 2) : rgb(53 + (j - 24) * 5, 42 + (j - 24) * 4, 28 + (j - 24) * 2);
+}
+const STATIC_INK = new Uint32Array(32);
+for (let v = 0; v < 32; v++) STATIC_INK[v] = from565((v << 11) | (v << 6) | v);
+const BIT_INK = { static: from565(0xc618), hot: INK.hot[31], brick: INK.brick[26] };
+export { INK };
+
+export class Renderer {
+  // vw, vh: the whole buffer; the game's window of W x game.H sits at (ox, oy)
+  constructor(vw, vh, game) {
+    this.resize(vw, vh, game);
+    this.stat = 1;
+    this.seed = 12345;
+  }
+
+  resize(vw, vh, game) {
+    this.vw = vw; this.vh = vh;
+    this.ox = Math.floor((vw - W) / 2);
+    this.oy = Math.floor((vh - game.H) / 2);
+    this.buf = new Uint32Array(vw * vh);
+    this.H = game.H;
+    const g = game;
+    this.sky = [];
+    for (let i = 0; i < g.WALL_Y; i++) {
+      const k = (i * 30) / g.WALL_Y;
+      this.sky[i] = rgb(3 + k / 4, 5 + k / 2, 18 + k);
+    }
+    const roomH = g.H - g.WALL_END, k = (34 * roomH) / 147;
+    this.fall = new Uint16Array(g.H);
+    for (let y = 0; y < g.H; y++) this.fall[y] = y < g.WALL_END ? 255 : Math.floor((255 * k) / (k + (y - g.WALL_END)));
+    this.margins(g);
+  }
+
+  // the wall carries on to every side, in the dark
+  margins(g) {
+    const { vw, vh, ox, oy, buf } = this;
+    const dark = rgb(20, 12, 12), mortar = rgb(6, 6, 10), edge = rgb(34, 28, 30);
+    for (let y = 0; y < vh; y++)
+      for (let x = 0; x < vw; x++) {
+        const gx = x - ox, gy = y - oy;
+        if (gx >= 0 && gx < W && gy >= 0 && gy < g.H) continue;
+        const row = Math.floor((gy - g.WALL_Y + 900 * RH) / RH);
+        const bx = (((gx + (row & 1) * 7) % CW) + CW) % CW, by = (((gy - g.WALL_Y) % RH) + RH) % RH;
+        let ink = bx === 0 || by === 0 ? mortar : dark;
+        if ((gx === -1 || gx === W) && gy >= -1 && gy <= g.H) ink = edge;
+        if ((gy === -1 || gy === g.H) && gx >= -1 && gx <= W) ink = edge;
+        buf[y * vw + x] = ink;
+      }
+  }
+
+  rand() {
+    let s = this.seed;
+    s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0;
+    this.seed = s;
+    return s;
+  }
+
+  dot(x, y, ink) {
+    x = Math.floor(x); y = Math.floor(y);
+    if (x >= 0 && x < W && y >= 0 && y < this.H) this.buf[(y + this.oy) * this.vw + x + this.ox] = ink;
+  }
+
+  // 5 x 7 letters at `scale` (2: 12 pixels a letter, 1: 6)
+  text(x, y, s, ink, scale = 2) {
+    for (const ch of s) {
+      const rows = glyph(ch);
+      if (rows)
+        for (let gy = 0; gy < 7; gy++)
+          for (let gx = 0; gx < 5; gx++)
+            if ((rows[gy] >> (4 - gx)) & 1)
+              for (let a = 0; a < scale; a++) for (let b = 0; b < scale; b++) this.dot(x + scale * gx + a, y + scale * gy + b, ink);
+      x += 6 * scale;
+    }
+  }
+
+  drawMenu(g) {
+    const left = ['PLAY', 'STATION', 'NEXT DOOR', 'BALL', 'A MISS COSTS', 'LEFT ALONE'];
+    const ball = ['SLOW', 'STEADY', 'QUICK'];
+    const s = g.settings;
+    for (let r = 0; r < M_ROWS; r++) {
+      const y = g.MENU_Y + 19 * MENU_LINE[r];
+      const v = r === M_STAYS ? (s.wanders ? 'WANDERS' : 'STAYS') : r === M_BALL ? ball[s.ball] :
+        r === M_MISS ? String(s.miss) : r === M_ALONE ? (s.waits ? 'WAITS' : 'PLAYS') : '';
+      const ink = r === g.menuRow ? INK.menuOn : INK.menuOff;
+      if (r === g.menuRow) this.text(2, y, '>', INK.menuOn);
+      this.text(16, y, left[r], ink);
+      this.text(238 - 12 * v.length, y, v, ink);
+    }
+    // the station's name has a line of its own: 16 letters do not fit beside a word
+    const at = g.menuEdit || g.pickMs ? g.pick : g.now;
+    let name = at >= 0 && at < g.stations.length ? g.stations[at].name : g.label;
+    name = (name || '').toUpperCase().trim().slice(0, 16);
+    const edit = g.menuEdit || g.pickMs > 0;
+    const ink = edit ? INK.menuHot : g.menuRow === 1 ? INK.menuOn : INK.menuOff;
+    const y = g.MENU_Y + 19 * 2;
+    this.text(238 - 12 * (name || 'LISTENING').length, y, name || 'LISTENING', ink);
+    this.text(16, y, '<', edit ? INK.menuHot : INK.legend);
+    const ly = g.MENU_Y + 19 * 7 + 12;
+    if (ly + 8 < g.PAD_Y - 8) {
+      const legend = 'DRAG  TAP  FLICK  HOLD';
+      this.text(Math.floor((W - 6 * legend.length) / 2), ly, legend, INK.legend, 1);
+    }
+  }
+
+  draw(g) {
+    const { buf, vw, ox, oy } = this;
+    const WY = g.WALL_Y, WE = g.WALL_END;
+    // the station's name, centred, a letter to a column
+    const label = (g.label || '').toUpperCase().trim().slice(0, 16);
+    const shown = label.length, first = Math.floor((COLS - shown) / 2);
+    const lit = new Int32Array(COLS + 2);
+    for (let c = 0; c < COLS; c++)
+      lit[c + 1] = g.through ? 120 + g.show[c] * 4 : Math.floor(((ROWS - g.count[c]) * g.show[c] * 255) / (ROWS * 31));
+    lit[0] = lit[1]; lit[COLS + 1] = lit[COLS];
+    const lm = g.labelMs;
+    const labelInk = rgb(150 + lm / 25, 110 + lm / 30, 70 + lm / 40);
+    let stat = this.rand() & 0xffff;
+    const roomCache = new Map();
+    for (let x = 0; x < W; x++) {
+      const c = Math.floor(x / CW), xin = x % CW, bright = g.show[c], col = ox + x;
+      // the air: how loud each band of next door is
+      let spec = g.level[c] > 30 ? 3 + Math.floor((g.level[c] - 30) / 3) : 3;
+      if (spec > WY - 4) spec = WY - 4;
+      let y = 0;
+      for (; y < WY - spec; y++) buf[(oy + y) * vw + col] = this.sky[y];
+      for (let i = 4; y < WY; y++, i++) buf[(oy + y) * vw + col] = INK.air[Math.min(31, i)];
+      // the wall, and the name behind it
+      let rows = null, gbit = 0;
+      const li = c - first;
+      if (shown > 0 && li >= 0 && li < shown && xin >= 3 && xin < 13) {
+        rows = glyph(label[li]);
+        gbit = 4 - ((xin - 3) >> 1);
+      }
+      for (let r = 0; r < ROWS; r++) {
+        const kind = g.wall[r][c], y0 = WY + r * RH;
+        let p = (oy + y0) * vw + col;
+        if (kind === STATIC) { // pixel by pixel: the noise runs on in drawing order
+          for (let yin = 0; yin < RH; yin++, p += vw) {
+            stat = (stat * 75 + 74) & 0xffff;
+            buf[p] = xin === 0 || yin === 0 ? INK.static0 : STATIC_INK[stat >> 11];
+          }
+          continue;
+        }
+        const nameAt = (yin) => {
+          const gy = y0 + yin - (WY + 24);
+          return rows && gy >= 0 && gy < 14 && (rows[gy >> 1] >> gbit) & 1;
+        };
+        if (kind === EMPTY) {
+          const ink = INK.light[g.through ? 20 + Math.floor(bright / 3) : Math.floor((bright * 3) / 4)];
+          for (let yin = 0; yin < RH; yin++, p += vw) buf[p] = nameAt(yin) ? INK.cream : ink;
+          continue;
+        }
+        if (xin === 0) { // the mortar between columns
+          for (let yin = 0; yin < RH; yin++, p += vw) buf[p] = INK.mortar;
+          continue;
+        }
+        const lo = g.loose[r][c];
+        const ink = lo > 0 ? INK.hot[lo > 620 ? 31 : Math.floor(lo / 20)] : INK.brick[bright];
+        buf[p] = INK.mortar;
+        for (let yin = 1; yin < RH; yin++) {
+          const q = p + yin * vw;
+          buf[q] = lm > 0 && nameAt(yin) ? labelInk : ink; // a station just tuned shows its name through the bricks
+        }
+        if (kind === CRACKED) {
+          const a = xin - 3, k = 2 * (12 - xin);
+          if (a >= 1 && a < RH) buf[p + a * vw] = INK.mortar;
+          if (k >= 1 && k < RH) buf[p + k * vw] = INK.mortar;
+          if (k + 1 >= 1 && k + 1 < RH) buf[p + (k + 1) * vw] = INK.mortar;
+          if (xin > 5 && xin < 10) buf[p + 4 * vw] = INK.mortar;
+        }
+      }
+      // the room: lit by what gets through, dithered two by two
+      const l = xin < CW / 2
+        ? Math.floor((lit[c] * (Math.floor(CW / 2) - xin) + lit[c + 1] * (Math.floor(CW / 2) + xin)) / CW)
+        : Math.floor((lit[c + 1] * (CW + Math.floor(CW / 2) - xin) + lit[c + 2] * (xin - Math.floor(CW / 2))) / CW);
+      const key = (l << 1) | (x & 1);
+      const from = roomCache.get(key);
+      if (from !== undefined) {
+        for (let yy = WE; yy < g.H; yy++) buf[(oy + yy) * vw + col] = buf[(oy + yy) * vw + ox + from];
+      } else {
+        roomCache.set(key, x);
+        const de = x & 1 ? 512 : 0, dd = x & 1 ? 256 : 768;
+        for (let yy = WE; yy < g.H; yy++)
+          buf[(oy + yy) * vw + col] = INK.room[Math.min(64, (l * this.fall[yy] + (yy & 1 ? dd : de)) >> 10)];
+      }
+    }
+    // the constellation: two lines when the sound holds, a cloud when not
+    const pts = g.points, np = pts.length;
+    let dots = 0;
+    for (let j = 0; j < np && !g.dry; j++) {
+      if (Number.isNaN(pts[j])) continue;
+      this.dot((j * W) / np, Math.round(WY * 0.42 + pts[j] * WY * 0.27), INK.white);
+      dots++;
+    }
+    if (!dots) // no signal: the cloud
+      for (let j = 0; j < 50; j++) this.dot(this.rand() % W, Math.round(WY * 0.42 + ((this.rand() % 2000) / 1000 - 1) * WY * 0.3), INK.white);
+    for (const b of g.bits) {
+      const ink = BIT_INK[b.ink] || INK.white;
+      this.dot(b.x, b.y, ink);
+      this.dot(b.x + 1, b.y, ink);
+    }
+    if (g.menuOn) {
+      this.drawMenu(g);
+      return;
+    }
+    if (g.state !== THROUGH) {
+      const px = Math.round(g.padX);
+      for (let x = -PAD_W / 2; x <= PAD_W / 2; x++)
+        for (let y = 0; y < 5; y++)
+          if (!((x === -PAD_W / 2 || x === PAD_W / 2) && (y === 0 || y === 4))) this.dot(px + x, g.PAD_Y + y, y === 0 ? INK.padTop : INK.pad);
+      for (let i = 4; i >= 1; i--) {
+        const ink = rgb(150 - i * 24, 120 - i * 20, 70 - i * 10);
+        this.dot(g.trail[i][0], g.trail[i][1], ink);
+        this.dot(g.trail[i][0] + 1, g.trail[i][1], ink);
+      }
+      const bx = Math.floor(g.ballX), by = Math.floor(g.ballY);
+      for (let x = -BALL_R; x <= BALL_R; x++)
+        for (let y = -BALL_R; y <= BALL_R; y++) if (x * x + y * y <= BALL_R * BALL_R + 1) this.dot(bx + x, by + y, INK.white);
+    }
+  }
+}

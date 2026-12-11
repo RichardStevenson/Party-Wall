@@ -1,0 +1,24 @@
+{
+  "name": "party-wall",
+  "version": "1.0.0",
+  "description": "Next door's radio is on, and there is a wall in the way.",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "icons": "node tools/icon.mjs static",
+    "serve": "node tools/serve.mjs dist 8080",
+    "test": "node --test test/*.test.js",
+    "e2e": "npm run build && playwright test",
+    "check": "npm test && npm run e2e"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@playwright/test": "1.49",
+    "esbuild": "^0.24.2",
+    "pngjs": "^7.0.0"
+  },
+  "private": true,
+  "type": "module"
+}

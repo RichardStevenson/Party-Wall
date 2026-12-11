@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="description" content="Next door's radio is on, and there is a wall in the way.">
+<meta name="theme-color" content="#0a0610">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Party Wall">
+<title>PARTY WALL</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #0a0610; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; align-items: center; justify-content: center; touch-action: none;
+         -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; flex: none; touch-action: none; }
+  noscript { color: #96806a; font: 14px monospace; letter-spacing: .2em; }
+</style>
+</head>
+<body>
+<canvas id="screen" aria-label="A wall, and a radio playing on the other side of it"></canvas>
+<noscript>THE WALL IS TOO THICK.</noscript>
+<script type="module" src="app.js?v=__VERSION__"></script>
+</body>
+</html>

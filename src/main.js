@@ -1,0 +1,147 @@
+import { Game, W, DEFAULT_SETTINGS } from './game.js';
+import { Renderer } from './render.js';
+import { Input } from './input.js';
+import { NextDoor } from './audio.js';
+import { stationList, nextStation } from './stations.js';
+
+const KEY = 'party-wall';
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; }
+}
+function save(patch) {
+  try { localStorage.setItem(KEY, JSON.stringify({ ...load(), ...patch })); } catch (e) { /* private mode */ }
+}
+
+const params = new URLSearchParams(location.search);
+const kept = load();
+const canvas = document.getElementById('screen');
+const view = canvas.getContext('2d');
+const live = params.get('live') !== '0';
+const game = new Game({
+  height: 300,
+  seed: (Math.random() * 2 ** 32) >>> 0,
+  settings: { ...DEFAULT_SETTINGS, ...(kept.settings || {}) },
+  menu: params.get('menu') !== '0',
+});
+game.stations = stationList({ live });
+
+// where next door starts: where it was last time, or anywhere live (or the machine, with no network)
+function firstStation() {
+  const list = game.stations;
+  const at = list.findIndex((s) => s.name === kept.station);
+  if (at >= 0) return at;
+  if (!live || navigator.onLine === false) return list.findIndex((s) => s.machine === 0);
+  const livers = list.filter((s) => s.machine === undefined);
+  return Math.floor(Math.random() * livers.length);
+}
+let failTimer = 0;
+const door = new NextDoor({
+  workletUrl: new URL('./worklet.js', import.meta.url).href,
+  onHear: (m) => game.hear(m),
+  onTuned: (i) => {
+    game.tuned(i, game.stations[i].name);
+    save({ station: game.stations[i].name });
+  },
+  onGap: () => game.gap(),
+  onDry: (d) => game.setDry(d),
+  onFail: (i) => {
+    // it would not come through: the wall turns to static for a moment, then next door tries something else
+    game.stations[i].ok = false;
+    game.setDry(true);
+    clearTimeout(failTimer);
+    failTimer = setTimeout(() => tuneTo(nextStation(game.stations, i, 1)), 2500);
+  },
+});
+
+function tuneTo(i) {
+  if (i < 0 || !door.ctx) return;
+  clearTimeout(failTimer);
+  game.label = '';
+  door.tune(i, game.stations[i]);
+}
+
+// ---- the screen: the game's 240 pixels across, as tall as the phone allows, the wall carrying on around it ----
+let scale = 1, vw = W, vh = 300, renderer, image;
+function layout() {
+  const iw = window.innerWidth, ih = window.innerHeight;
+  game.resize((W * ih) / iw);
+  scale = Math.min(iw / W, ih / game.H);
+  vw = Math.ceil(iw / scale);
+  vh = Math.ceil(ih / scale);
+  canvas.width = vw;
+  canvas.height = vh;
+  canvas.style.width = `${vw * scale}px`;
+  canvas.style.height = `${vh * scale}px`;
+  if (renderer) renderer.resize(vw, vh, game);
+  else renderer = new Renderer(vw, vh, game);
+  image = new ImageData(new Uint8ClampedArray(renderer.buf.buffer), vw, vh);
+}
+layout();
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', () => setTimeout(layout, 200));
+
+const input = new Input(canvas, {
+  toGame: (cx, cy) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: (cx - r.left) / scale - renderer.ox, y: (cy - r.top) / scale - renderer.oy };
+  },
+  scale: () => scale,
+  skyBottom: () => game.WALL_Y,
+  onFirst: () => {
+    // the first touch lets the page make sound; next door's radio comes on
+    door.unlock();
+    tuneTo(firstStation());
+    wake();
+  },
+});
+
+let lock = null;
+async function wake() {
+  try {
+    if ('wakeLock' in navigator && !lock && document.visibilityState === 'visible') {
+      lock = await navigator.wakeLock.request('screen');
+      lock.addEventListener('release', () => { lock = null; });
+    }
+  } catch (e) { /* refused */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && door.ctx) { door.ctx.resume().catch(() => {}); wake(); }
+});
+
+let lastWall = '';
+function carryOut(effects) {
+  for (const f of effects) {
+    switch (f.type) {
+      case 'wall': {
+        const k = f.counts.join(',') + f.through;
+        if (k !== lastWall) { lastWall = k; door.send({ type: 'wall', counts: f.counts, through: f.through }); }
+        break;
+      }
+      case 'strike': if (door.ready) door.send(f); break;
+      case 'burst': if (door.ready) door.send(f); break;
+      case 'retune': if (door.ctx) tuneTo(nextStation(game.stations, game.now, f.step)); break;
+      case 'choose': if (door.ctx) tuneTo(f.index); break;
+      case 'settings': save({ settings: f.settings }); break;
+      case 'vibrate': try { if (navigator.vibrate) navigator.vibrate(f.ms); } catch (e) { /* not here */ } break;
+    }
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  const ms = now - last;
+  last = now;
+  game.step(ms, input.take(Math.min(ms, 120)));
+  carryOut(game.takeEffects());
+  renderer.draw(game);
+  view.putImageData(image, 0, 0);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+// for the tests: a window onto the game
+window.partyWall = { game, door, input, get renderer() { return renderer; }, layout: Object.assign(layout, { ox: () => renderer.ox, oy: () => renderer.oy }) };
