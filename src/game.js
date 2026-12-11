@@ -364,11 +364,26 @@ export class Game {
   }
 
   // the dial is sent to a station: the tape slides there and the station is asked for when it arrives
-  dialTo(i) {
+  // and is asked for at once (ask = false when it is already playing), so the stream loads while the tape moves
+  dialTo(i, ask = true) {
     if (i < 0 || i >= this.stations.length) return;
     this.target = i;
     this.vel = 0;
     this.coast = false;
+    this.ask(i, ask);
+  }
+
+  ask(i, really = true) {
+    if (i === this.asked) return;
+    this.asked = i;
+    if (really) this.choose(i);
+  }
+
+  // where a tape let go at `vel` will come to rest: it slows by FRICTION a second until COAST_MIN
+  landing(vel) {
+    const t = this.layout(), sign = Math.sign(vel), v = Math.abs(vel);
+    const x = this.needle + (v > COAST_MIN ? (sign * (v - COAST_MIN)) / FRICTION : 0);
+    return Math.max(t.lo, Math.min(t.hi, x));
   }
 
   retune(step) {
@@ -401,7 +416,7 @@ export class Game {
     if (index >= 0 && index < this.stations.length) {
       const p = this.layout().pos[index];
       if (!this.placed) { this.needle = p; this.placed = true; } // the first station: the dial is already there
-      else if (!this.dialHeld && Math.abs(this.needle - p) > 0.5 && (this.target < 0 || this.target === index)) this.dialTo(index);
+      else if (!this.dialHeld && Math.abs(this.needle - p) > 0.5 && (this.target < 0 || this.target === index)) this.dialTo(index, false);
     }
   }
 
@@ -438,6 +453,8 @@ export class Game {
         this.dialHeld = false;
         if (lift !== null) this.vel = -lift;
         this.coast = true;
+        const [land] = this.nearestTo(this.landing(this.vel)); // ask now for where it will settle
+        if (land >= 0) this.ask(land);
       }
       if (drag) { this.needle -= drag; this.coast = true; this.target = -1; this.vel = 0; } // a wheel
       if (this.target >= 0) {
@@ -452,7 +469,7 @@ export class Game {
           this.vel = 0;
           this.coast = false;
           const [n] = this.nearestTo(this.needle);
-          if (n >= 0) this.target = n;
+          if (n >= 0) { this.target = n; this.ask(n); }
         }
       }
     }
@@ -479,11 +496,8 @@ export class Game {
     if (n >= 0 && d <= NEAR && still) this.dwell += ms; else this.dwell = 0;
     const arrived = this.target >= 0 && this.needle === t.pos[this.target];
     if (arrived) this.target = -1;
-    if (d > NEAR) this.asked = -1;
-    if (n >= 0 && (arrived || this.dwell >= DWELL_MS) && n !== this.asked) {
-      this.asked = n;
-      this.choose(n);
-    }
+    if (d > NEAR && this.target < 0 && !this.coast) this.asked = this.now; // wandered off: back on station asks again
+    if (n >= 0 && (arrived || this.dwell >= DWELL_MS)) this.ask(n);
   }
 
   // a report of what next door sounds like, from the audio thread

@@ -97,10 +97,13 @@ test('a flick coasts, slows and settles exactly on a station; the ends of the ta
   g.tuned(0, g.stations[0].name);
   const t = tapeLayout(g.stations);
   g.step(16, { dial: -6, held: 'dial' });
+  g.takeEffects();
   g.step(16, { lift: { zone: 'dial', vx: -1500 } });
+  const asked = g.takeEffects().filter((e) => e.type === 'choose').map((e) => e.index);
   for (let i = 0; i < 400; i++) g.step(16, {});
   assert.ok(t.pos.includes(g.needle), `settled on a station: ${g.needle}`);
   assert.ok(g.needle > t.pos[3], 'a good flick goes a long way');
+  assert.equal(asked[0], t.pos.indexOf(g.needle), 'and the station it settles on was asked for as it let go');
   g.step(16, { dial: 100000, held: 'dial' });
   assert.equal(g.needle, t.lo, 'the left stop');
   g.step(16, { dial: -100000, held: 'dial' });

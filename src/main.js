@@ -135,6 +135,22 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && door.ctx) { door.ctx.resume().catch(() => {}); wake(); }
 });
 
+// The stations either side of the needle: their servers are greeted before they are asked for, so a stream
+// starts without waiting for the network's handshake.
+const greeted = new Map();
+function greet(i) {
+  const st = game.stations[i];
+  if (!st || !st.url) return;
+  const origin = new URL(st.url).origin, now = performance.now();
+  if (now - (greeted.get(origin) || -1e9) < 8000) return;
+  greeted.set(origin, now);
+  const link = document.createElement('link');
+  link.rel = 'preconnect'; link.href = origin; link.crossOrigin = 'anonymous';
+  document.head.appendChild(link);
+  setTimeout(() => link.remove(), 10000);
+}
+let lastNear = -1;
+
 let lastWall = '', lastDial = '';
 function carryOut(effects) {
   for (const f of effects) {
@@ -150,6 +166,10 @@ function carryOut(effects) {
         door.hiss = hiss;
         const k = `${hiss.toFixed(3)} ${Math.round(f.whistle)}`;
         if (k !== lastDial && door.ready) { lastDial = k; door.send({ type: 'dial', hiss, whistle: f.whistle }); }
+        if (door.ctx && game.nearest !== lastNear && game.nearest >= 0) {
+          lastNear = game.nearest;
+          for (const i of [game.nearest - 1, game.nearest, game.nearest + 1]) greet(i);
+        }
         break;
       }
       case 'strike': if (door.ready) door.send(f); break;

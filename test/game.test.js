@@ -231,18 +231,19 @@ test('left alone, the cleared wall comes back after a while', () => {
   assert.ok(g.takeEffects().some((e) => e.type === 'retune'), 'and next door finds something else');
 });
 
-test('skip retunes: the dial slides to the next station and asks for it there; a retune names the station', () => {
+test('skip retunes: the dial asks for the next station at once, while it slides there; a retune names it', () => {
   const g = built();
   g.stations = stationList({ live: false });
   g.tuned(0, 'NEXT DOOR');
   const { pos } = tapeLayout(g.stations);
   g.step(16, { skip: 1 });
-  assert.ok(g.takeEffects().some((e) => e.type === 'retune' && e.step === 1));
+  const fx = g.takeEffects();
+  assert.ok(fx.some((e) => e.type === 'retune' && e.step === 1));
   assert.equal(g.target, 1);
-  let chosen = [];
+  let chosen = fx.filter((e) => e.type === 'choose');
   for (let i = 0; i < 120; i++) { g.step(16, {}); chosen = chosen.concat(g.takeEffects().filter((e) => e.type === 'choose')); }
   assert.equal(g.needle, pos[1]);
-  assert.deepEqual(chosen.map((e) => e.index), [1], 'asked for once, on arrival');
+  assert.deepEqual(chosen.map((e) => e.index), [1], 'asked for once, straight away');
   g.tuned(1, 'UPSTAIRS');
   g.step(16, { skip: -1 });
   assert.equal(g.target, 0);

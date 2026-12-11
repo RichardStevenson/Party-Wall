@@ -288,14 +288,13 @@ export class Renderer {
           for (let yin = 0; yin < RH; yin++, p += vw) buf[p] = nameAt(yin) ? INK.cream : ink;
           continue;
         }
-        const joint = r & 1 ? (x + 7) % CW === 0 : xin === 0; // every other course offset by half a brick
-        if (joint) { // the mortar between bricks
-          for (let yin = 0; yin < RH; yin++, p += vw) buf[p] = INK.mortar;
+        if (xin === 0) { // the mortar between columns, one band to a column; a name just tuned shows across it
+          for (let yin = 0; yin < RH; yin++, p += vw) buf[p] = lm > 0 && nameAt(yin) ? labelInk : INK.mortar;
           continue;
         }
         const lo = g.loose[r][c];
         const ink = lo > 0 ? INK.hot[lo > 620 ? 31 : Math.floor(lo / 20)] : INK.brick[bright];
-        buf[p] = INK.mortar;
+        buf[p] = lm > 0 && nameAt(0) ? labelInk : INK.mortar;
         for (let yin = 1; yin < RH; yin++) {
           const q = p + yin * vw;
           buf[q] = lm > 0 && nameAt(yin) ? labelInk : ink; // a station just tuned shows its name through the bricks

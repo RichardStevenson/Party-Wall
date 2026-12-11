@@ -53,6 +53,8 @@ test('the wall: bricks, mortar, a crack, a loose brick glowing, static, and ligh
   const y = (row) => g.WALL_Y + row * g.RH + 4;
   assert.equal(at(r, g, 3 * 15 + 7, y(0)), INK.brick[31], 'a brick, lit by its band');
   assert.equal(at(r, g, 3 * 15, y(0)), INK.mortar, 'mortar between columns');
+  for (let row = 0; row < ROWS - 1; row++) for (let c = 1; c < COLS; c++) // the bottom course has holes
+    assert.equal(at(r, g, c * 15, y(row)), INK.mortar, 'every course lines up: one band to a column, top to bottom');
   assert.equal(at(r, g, 9 * 15 + 7, y(ROWS - 1)), INK.hot[31], 'loose: glowing');
   assert.equal(at(r, g, 3 * 15 + 7, y(ROWS - 1)), INK.light[23], 'a hole, lit');
   const cracked = [];
@@ -73,6 +75,16 @@ test("the station's name shows through the bricks just after tuning, and through
   r.draw(g);
   const ink = rgb(150 + g.labelMs / 25, 110 + g.labelMs / 30, 70 + g.labelMs / 40);
   assert.ok(count(r, ink) > 30, 'letters in the bricks');
+  // no joint in the mortar cuts a letter: every lit pixel of the glyphs is drawn
+  const nameTop = g.WALL_Y + Math.floor((ROWS * g.RH - 14) / 2);
+  const first = Math.floor((COLS - 3) / 2);
+  let want = 0, got = 0;
+  for (let li = 0; li < 3; li++) {
+    const rows = glyph('FIP'[li]);
+    for (let gy = 0; gy < 14; gy++) for (let xin = 3; xin < 13; xin++)
+      if ((rows[gy >> 1] >> (4 - ((xin - 3) >> 1))) & 1) { want++; got += at(r, g, (first + li) * 15 + xin, nameTop + gy) === ink; }
+  }
+  assert.equal(got, want, 'whole letters, over the mortar too');
   g.labelMs = 0;
   for (let r0 = 0; r0 < ROWS; r0++) for (let c = 0; c < COLS; c++) g.wall[r0][c] = EMPTY;
   g.recount();
