@@ -139,7 +139,7 @@ export class Game {
     this.TRAVEL = H < 330 ? TRAVEL_SHORT : TRAVEL;
     const wallH = ROWS * this.RH;
     const spare = H - wallH - this.TRAVEL - PAD_BAND;
-    const airMin = 26 + top, setMin = 56 + bottom;
+    const airMin = 26 + top, setMin = 62 + bottom; // the grille, the whole dial, and a sliver under it
     let air = Math.max(airMin, Math.round(spare * 0.4));
     if (spare - air < setMin) air = Math.max(airMin, spare - setMin);
     this.WALL_Y = air;
@@ -151,7 +151,7 @@ export class Game {
     // the set: an edge, the grille, the dial's glass, and the grip under the thumb
     this.GRILLE_Y = this.SET_Y + 1;
     const fixed = 1 + 3 + GLASS_H + 3;
-    const grip = Math.min(48 + bottom, Math.max(24 + bottom, setH - fixed - 8));
+    const grip = Math.min(48 + bottom, Math.max(3 + bottom, setH - fixed - 8)); // none to speak of on a short screen
     this.GRILLE_H = Math.max(8, setH - fixed - grip);
     this.GLASS_Y = this.GRILLE_Y + this.GRILLE_H + 3;
     this.GRIP_Y = this.GLASS_Y + GLASS_H + 3;

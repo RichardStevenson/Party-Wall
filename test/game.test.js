@@ -334,7 +334,8 @@ test('every screen: the room is the same, the zones add up, and the set has room
     assert.equal(wall, ROWS * g.RH);
     assert.ok(air >= 26, `air ${air} at ${g.H}`);
     assert.ok(set >= 56, `set ${set} at ${g.H}`);
-    assert.ok(g.GRILLE_Y > g.SET_Y && g.GLASS_Y >= g.GRILLE_Y + 8 && g.GLASS_Y + GLASS_H <= g.H, `the glass fits at ${g.H}`);
+    assert.ok(g.GRILLE_Y > g.SET_Y && g.GLASS_Y >= g.GRILLE_Y + 8 && g.GLASS_Y + GLASS_H + 3 <= g.H, `the glass fits, with its frame, at ${g.H}`);
+    assert.ok(g.H - g.GRIP_Y <= 48, 'no dead grip');
     assert.ok(g.MENU_Y > g.WALL_END && g.MENU_Y + MENU_GAP * (M_ROWS - 1) + 14 < g.PAD_Y);
   }
   // the phone's own bars come out of the air and the grip, not the room
