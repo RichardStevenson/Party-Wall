@@ -2,7 +2,7 @@
 
 Next door's radio is on, and there is a wall in the way.
 
-**Play: https://richardstevenson.github.io/party-wall/**
+**Play: https://richardstevenson.github.io/Party-Wall/**
 
 Every column of bricks is one band of the sound, bass on the left to the top on the right. Each brick still standing
 takes its band down a few decibels. With the wall whole you hear what comes through a party wall: a thump. Every brick
