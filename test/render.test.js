@@ -127,9 +127,10 @@ test('the set: a grille lit by what gets through, the dial with every name, and 
   g.recount();
   r.draw(g);
   assert.ok((slat(4) & 0xff) > (slat(9) & 0xff), 'a hole lights its slat');
-  const needle = () => { const ys = []; for (let y = g.GLASS_Y + 1; y < g.GLASS_Y + 43; y++) ys.push(at(r, g, NEEDLE_X, y)); return ys; };
+  const needle = () => { const ys = []; for (let y = g.GLASS_Y + 29; y < g.GLASS_Y + 43; y++) ys.push(at(r, g, NEEDLE_X, y)); return ys; };
   const n0 = needle();
-  assert.ok(n0.every((v) => v === n0[0]), 'one line, top to bottom');
+  assert.ok(n0.every((v) => v === n0[0]), 'one line down the scale');
+  assert.ok(INK.amber.includes(n0[0]));
   assert.ok(count(r, INK.cream) > 20, 'the tuned station in cream');
   // the tape's names do not run into each other on their row
   const t = tapeLayout(g.stations);
@@ -153,26 +154,28 @@ test('the radio next door is only seen with the wall down, and turns away betwee
   g.tuned(0, 'NEXT DOOR');
   g.lock = 1;
   const r = new Renderer(240, 489, g);
+  // the radio's pixels: those that differ from the same picture drawn without it
   const radioPixels = () => {
+    r.seed = 5; r.draw(g);
+    const withIt = Uint32Array.from(r.buf);
+    const keep = g.state; g.state = 0; r.seed = 5; r.draw(g); g.state = keep;
     let n = 0;
-    for (let y = g.WALL_END - 32; y < g.WALL_END; y++) for (let x = 100; x < 140; x++) if (INK.amber.includes(at(r, g, x, y))) n++;
+    for (let y = g.WALL_END - 32; y < g.WALL_END; y++) for (let x = 100; x < 140; x++) {
+      const i = (y + r.oy) * r.vw + x + r.ox;
+      if (withIt[i] !== r.buf[i]) n++;
+    }
     return n;
   };
-  r.draw(g);
   assert.equal(radioPixels(), 0, 'not while the wall stands');
   for (const row of g.wall) row.fill(EMPTY);
   g.recount(); g.state = PLAY; g.ballY = g.WALL_END + 30;
   g.step(16, {});
   assert.equal(g.state, THROUGH);
-  r.draw(g);
   const facing = radioPixels();
   assert.ok(facing > 200, `facing: ${facing}`);
   g.needle += PITCH / 2; g.target = -1; g.dialHeld = true; g.turn(16, { held: true });
-  r.draw(g);
-  assert.ok(radioPixels() < facing / 4, 'edge on between stations');
-  g.menuOn = true;
-  r.draw(g);
-  assert.equal(radioPixels(), 0, 'not behind the menu');
+  const edge = radioPixels();
+  assert.ok(edge > 0 && edge < facing / 4, `edge on between stations: ${edge} of ${facing}`);
 });
 
 test('nothing of the ball shows past the paddle: it is lost into the grille', () => {

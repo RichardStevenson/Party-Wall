@@ -36,6 +36,9 @@ for (let i = 0; i < 65; i++) {
 }
 const STATIC_INK = new Uint32Array(32);
 for (let v = 0; v < 32; v++) STATIC_INK[v] = from565((v << 11) | (v << 6) | v);
+const DITHER = [0, 2, 3, 1];
+// with the wall down, the light pools in the middle and falls away to the sides
+const POOL = Float64Array.from({ length: COLS }, (_, c) => 0.35 + 0.65 * Math.sin((Math.PI * (c + 0.5)) / COLS));
 const BIT_INK = { static: from565(0xc618), hot: INK.hot[31], brick: INK.brick[26] };
 export { INK, STATIC_INK };
 
@@ -54,10 +57,11 @@ export class Renderer {
     this.buf = new Uint32Array(vw * vh);
     this.H = game.H;
     const g = game;
+    // the sky, dithered two by two so its few steps do not show as stripes
     this.sky = [];
     for (let i = 0; i < g.WALL_Y; i++) {
       const k = (i * 30) / g.WALL_Y;
-      this.sky[i] = rgb(3 + k / 4, 5 + k / 2, 18 + k);
+      this.sky[i] = [0, 1, 2, 3].map((t) => rgb(3 + k / 4 + t * 2, 5 + k / 2 + t, 18 + k + t * 2));
     }
     // the light falls off down the room as it always has, however tall the phone
     const roomH = g.SET_Y - g.WALL_END, k = (34 * roomH) / 147;
@@ -138,7 +142,7 @@ export class Renderer {
   litOf(g) {
     const lit = new Int32Array(COLS + 2);
     for (let c = 0; c < COLS; c++)
-      lit[c + 1] = g.through ? 120 + g.show[c] * 4 : Math.floor(((ROWS - g.count[c]) * g.show[c] * 255) / (ROWS * 31));
+      lit[c + 1] = g.through ? Math.floor((40 + g.show[c] * 5) * POOL[c]) : Math.floor(((ROWS - g.count[c]) * g.show[c] * 255) / (ROWS * 31));
     lit[0] = lit[1]; lit[COLS + 1] = lit[COLS];
     return lit;
   }
@@ -209,7 +213,7 @@ export class Renderer {
     for (let i = 0; i < n; i++) put(1 + (this.rand() % (W - 2)), y0 + 1 + (this.rand() % (GLASS_H - 2)), STATIC_INK[8 + (this.rand() % 20)]);
     // the needle: fixed, lit as the station locks
     const needle = INK.amber[Math.min(31, 12 + Math.round(19 * g.lock * (1 - g.hiss)))];
-    for (let y = y0 + 1; y < y1 - 1; y++) put(NEEDLE_X, y, needle);
+    for (let y = y0 + 29; y < y1 - 1; y++) { put(NEEDLE_X, y, needle); if (y < y0 + 31) { put(NEEDLE_X - 1, y, needle); put(NEEDLE_X + 1, y, needle); } }
   }
 
   // Next door's radio, seen only once the wall is down. It faces you on a station and turns away through static.
@@ -256,7 +260,7 @@ export class Renderer {
       let spec = g.level[c] > 30 ? 3 + Math.floor((g.level[c] - 30) / 3) : 3;
       if (spec > WY - 4) spec = WY - 4;
       let y = 0;
-      for (; y < WY - spec; y++) buf[(oy + y) * vw + col] = this.sky[y];
+      for (; y < WY - spec; y++) buf[(oy + y) * vw + col] = this.sky[y][DITHER[(x & 1) | ((y & 1) << 1)]];
       for (let i = 4; y < WY; y++, i++) buf[(oy + y) * vw + col] = INK.air[Math.min(31, i)];
       // the wall, and the name behind it
       let rows = null, gbit = 0;
@@ -280,11 +284,12 @@ export class Renderer {
           return rows && gy >= 0 && gy < 14 && (rows[gy >> 1] >> gbit) & 1;
         };
         if (kind === EMPTY) {
-          const ink = INK.light[g.through ? 20 + Math.floor(bright / 3) : Math.floor((bright * 3) / 4)];
+          const ink = INK.light[g.through ? Math.floor((6 + bright * 0.7) * POOL[c]) : Math.floor((bright * 3) / 4)];
           for (let yin = 0; yin < RH; yin++, p += vw) buf[p] = nameAt(yin) ? INK.cream : ink;
           continue;
         }
-        if (xin === 0) { // the mortar between columns
+        const joint = r & 1 ? (x + 7) % CW === 0 : xin === 0; // every other course offset by half a brick
+        if (joint) { // the mortar between bricks
           for (let yin = 0; yin < RH; yin++, p += vw) buf[p] = INK.mortar;
           continue;
         }

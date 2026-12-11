@@ -19,7 +19,7 @@ export function iconScene() {
   const hole = [[2, 7], [2, 8], [3, 6], [3, 7], [3, 8], [3, 9], [4, 6], [4, 7], [4, 8], [4, 9], [5, 6], [5, 7], [5, 8], [5, 9],
     [6, 5], [6, 6], [6, 7], [6, 8], [6, 9], [6, 10], [5, 10]];
   for (const [r, c] of hole) g.wall[r][c] = 0;
-  g.loose[4][10] = 1600; g.wall[2][6] = 2;
+  g.loose[4][10] = 420; g.wall[2][6] = 2;
   g.recount();
   for (let c = 0; c < COLS; c++) { g.show[c] = 16 + ((c * 7) % 15); g.level[c] = 40 + ((c * 11) % 30); }
   g.lock = 1; g.hiss = 0; g.hotNow = 0;

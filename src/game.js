@@ -135,7 +135,7 @@ export class Game {
     if (H === this.H && top === this.insetTop && bottom === this.insetBottom) return;
     const oldPad = this.PAD_Y;
     this.H = H; this.insetTop = top; this.insetBottom = bottom;
-    this.RH = H < 360 ? 9 : H < 410 ? 10 : H < 470 ? 11 : 12;
+    this.RH = H < 360 ? 9 : 10; // bricks, not tiles
     this.TRAVEL = H < 330 ? TRAVEL_SHORT : TRAVEL;
     const wallH = ROWS * this.RH;
     const spare = H - wallH - this.TRAVEL - PAD_BAND;
@@ -150,7 +150,9 @@ export class Game {
     const setH = H - this.SET_Y;
     // the set: an edge, the grille, the dial's glass, and the grip under the thumb
     this.GRILLE_Y = this.SET_Y + 1;
-    this.GRILLE_H = Math.max(8, Math.min(36, setH - 1 - 3 - GLASS_H - 3 - (24 + bottom)));
+    const fixed = 1 + 3 + GLASS_H + 3;
+    const grip = Math.min(48 + bottom, Math.max(24 + bottom, setH - fixed - 8));
+    this.GRILLE_H = Math.max(8, setH - fixed - grip);
     this.GLASS_Y = this.GRILLE_Y + this.GRILLE_H + 3;
     this.GRIP_Y = this.GLASS_Y + GLASS_H + 3;
     this.MENU_Y = this.WALL_END + Math.floor((this.TRAVEL - (MENU_GAP * (M_ROWS - 1) + 14)) / 2);
