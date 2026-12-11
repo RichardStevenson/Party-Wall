@@ -62,7 +62,7 @@ export class NextDoor {
       el.addEventListener('waiting', stall);
       el.addEventListener('stalled', stall);
       el.addEventListener('error', () => {
-        if (this.station && this.station.machine === undefined && el.getAttribute('src')) this.fail();
+        if (!this.asleep && this.station && this.station.machine === undefined && el.getAttribute('src')) this.fail();
       });
     });
     return this.unlocking;
@@ -77,6 +77,29 @@ export class NextDoor {
     const el = this.el;
     if (el && this.station && this.station.machine === undefined && el.getAttribute('src') && el.paused)
       el.play().catch(() => {});
+  }
+
+  // out of sight: the sound stops and the stream is let go, so nothing plays or downloads in a pocket
+  sleep() {
+    if (!this.ctx || this.asleep) return;
+    this.asleep = true;
+    this.ctx.suspend().catch(() => {});
+    if (this.el && this.station && this.station.machine === undefined) {
+      this.el.pause();
+      this.el.removeAttribute('src');
+      this.el.load();
+      this.pending = false;
+      this.playing = false;
+    }
+  }
+
+  // back in sight: the sound returns, and a stream is tuned afresh (live, not where it was left)
+  wakeUp() {
+    if (!this.ctx) return;
+    this.ctx.resume().catch(() => {});
+    if (!this.asleep) return;
+    this.asleep = false;
+    if (this.station && this.station.machine === undefined && this.index >= 0) this.tune(this.index, this.station);
   }
 
   get running() {

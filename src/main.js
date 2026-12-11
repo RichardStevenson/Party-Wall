@@ -132,8 +132,11 @@ async function wake() {
     }
   } catch (e) { /* refused */ }
 }
+// out of sight, next door goes quiet unless the menu says AWAY: PLAYS
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && door.ctx) { door.ctx.resume().catch(() => {}); wake(); }
+  if (!door.ctx) return;
+  if (document.visibilityState === 'hidden') { if (!game.settings.away) door.sleep(); }
+  else { door.wakeUp(); wake(); }
 });
 
 // The stations either side of the needle: their servers are greeted before they are asked for, so a stream

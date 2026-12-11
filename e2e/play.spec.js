@@ -137,6 +137,26 @@ test('the dial: dragging the tape passes through static to the next station, whi
   expect(errors).toEqual([]);
 });
 
+test('out of sight it goes quiet and lets the stream go; back in sight it plays again', async ({ page }) => {
+  const errors = await open(page);
+  await start(page);
+  const hide = (h) => page.evaluate((hidden) => {
+    Object.defineProperty(document, 'visibilityState', { value: hidden ? 'hidden' : 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, h);
+  await hide(true);
+  await expect.poll(() => game(page, () => window.partyWall.door.ctx.state)).toBe('suspended');
+  await hide(false);
+  await expect.poll(() => game(page, () => window.partyWall.door.ctx.state)).toBe('running');
+  // AWAY: PLAYS keeps it going
+  await game(page, () => { window.partyWall.game.settings.away = true; });
+  await hide(true);
+  await page.waitForTimeout(300);
+  expect(await game(page, () => window.partyWall.door.ctx.state)).toBe('running');
+  await hide(false);
+  expect(errors).toEqual([]);
+});
+
 test('settings are kept for next time', async ({ page }) => {
   await open(page);
   const y = await game(page, () => window.partyWall.game.MENU_Y + 19 * 2 + 6);

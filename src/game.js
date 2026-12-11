@@ -20,8 +20,8 @@ export const BALL_R = 3;
 export const PAD_W = 40;
 export const EMPTY = 0, BRICK = 1, CRACKED = 2, STATIC = 3;
 export const BUILD = 0, SERVE = 1, PLAY = 2, THROUGH = 3;
-export const M_PLAY = 0, M_STAYS = 1, M_BALL = 2, M_MISS = 3, M_ALONE = 4, M_ROWS = 5;
-export const MENU_LINE = [0, 1, 2, 3, 4];
+export const M_PLAY = 0, M_STAYS = 1, M_BALL = 2, M_MISS = 3, M_ALONE = 4, M_AWAY = 5, M_ROWS = 6;
+export const MENU_LINE = [0, 1, 2, 3, 4, 5];
 export const MENU_GAP = 19;
 
 // the room between the wall and the paddle: the same on every screen, so the ball takes the same time
@@ -73,7 +73,8 @@ export function whistleAt(d) {
   return d < 1 ? 0 : Math.min(1200, 40 * d);
 }
 
-export const DEFAULT_SETTINGS = { wanders: false, ball: 1, miss: 1, waits: false };
+// away: with the page out of sight, next door goes quiet (false) or plays on (true)
+export const DEFAULT_SETTINGS = { wanders: false, ball: 1, miss: 1, waits: false, away: false };
 
 export class Game {
   constructor({ height = 300, seed = 2463534242, settings = {}, menu = true, robotOnly = false, inset = {} } = {}) {
@@ -523,7 +524,8 @@ export class Game {
       case M_STAYS: s.wanders = !s.wanders; break;
       case M_BALL: s.ball = (s.ball + 1) % 3; break;
       case M_MISS: s.miss = s.miss === 0 ? 1 : s.miss === 1 ? 3 : 0; break;
-      default: s.waits = !s.waits; break;
+      case M_ALONE: s.waits = !s.waits; break;
+      default: s.away = !s.away; break;
     }
     this.emit('settings', { settings: { ...s } });
   }

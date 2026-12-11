@@ -24,7 +24,7 @@ test('colours go through 5-6-5 and come out opaque', () => {
 
 test('every letter the stations and the menu need is in the font', () => {
   const words = ['PLAY', 'NEXT DOOR', 'BALL', 'A MISS COSTS', 'LEFT ALONE', 'WANDERS', 'STAYS', 'SLOW', 'STEADY',
-    'QUICK', 'WAITS', 'PLAYS', 'DRAG  TAP  TURN  HOLD', ...stationList().map((st) => st.name)];
+    'QUICK', 'WAITS', 'PLAYS', 'AWAY', 'STOPS', 'DRAG  TAP  TURN  HOLD', ...stationList().map((st) => st.name)];
   for (const w of words) for (const ch of w) if (ch !== ' ') assert.ok(glyph(ch).some((v) => v), `${ch} in ${w}`);
   assert.equal(glyph('a')[0], glyph('A')[0]);
   assert.equal(glyph('~'), null);
