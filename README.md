@@ -18,25 +18,33 @@ static, and static crumbles when the ball touches it. There are no lives and no 
 radio.
 
 Above the wall is the air. Each band's level shows there, and so does a constellation: two lines when the sound holds
-steady, a cloud when it does not. Below the wall is the room, lit only by what gets through.
+steady, a cloud when it does not. Below the wall is the room, lit only by what gets through, and below the room is the
+set: a grille, a dial and a grip.
+
+The dial is yours. The radio is theirs. Between stations there is only static and a whistle, and the wall muffles
+those too.
 
 ## Hands
 
 | | |
 | --- | --- |
-| drag anywhere | the paddle follows the drag (or, with the wall down, tunes the radio) |
+| drag | the paddle follows the drag, from anywhere but the dial |
+| drag the dial | the tape slides under the needle; let go and it settles on a station |
+| tap the dial | a station left or right |
 | tap | serve; with the wall down, build it again |
-| flick up / down, or tap the air | next door retunes |
 | hold | the menu |
-| keys | arrows, space, `[` `]`, escape |
+| with the wall down | a drag anywhere turns the dial |
+| keys | arrows, space, `[` `]`, escape; a mouse wheel turns the dial |
 
 Left alone, it plays itself.
 
 ## Next door
 
-A handful of live stations whose streams can be heard through a browser, then three machines that need no network.
-Add `?live=0` to the address for the machines alone. To change the list, edit `src/stations.js`. A stream must send
-CORS headers, or the browser will not let the wall hear it.
+London first, then further off at night, then three machines that need no network. Add `?live=0` to the address for
+the machines alone. To change the list, edit `src/stations.js`: the order there is the order on the dial. A stream must
+send CORS headers, or the browser will not let the wall hear it, and streams move: the `@dial` test walks the whole
+dial and says which stations still come through, and the workflow in `.github/workflows/stations.yml` runs it every
+week.
 
 ## Building and testing
 
@@ -45,8 +53,8 @@ npm ci
 npm test               # rules, filter, onsets, picture, input (node)
 npm run build          # dist/
 npm run serve          # http://localhost:8080
-npx playwright test    # in emulated phones: Android (Chrome) and iPhone (WebKit)
-E2E_LIVE=1 npx playwright test -g @live   # a real station, through the wall
+npx playwright test    # in emulated phones: Android (Chrome), iPhone (WebKit), a small iPhone
+E2E_LIVE=1 npx playwright test -g @live --project android   # real stations, through the wall
 ```
 
 On every push to `main`, the workflow in `.github/workflows/pages.yml` runs all of the tests and then publishes `dist/`
@@ -56,11 +64,12 @@ to GitHub Pages.
 | --- | --- |
 | `src/dsp.js` | the wall as a filter: 16 bands, onsets, the constellation, knocks |
 | `src/machine.js` | the machine next door |
-| `src/worklet.js` | the filter, run in the audio thread |
+| `src/tuner.js` | between stations: the static and the whistle |
+| `src/worklet.js` | the tuner and the filter, run in the audio thread |
 | `src/game.js` | the rules (pure: no DOM, no audio) |
 | `src/render.js`, `src/font.js` | the picture, pixel by pixel |
 | `src/input.js` | fingers, mouse and keys |
 | `src/audio.js`, `src/stations.js` | next door's radio |
 | `src/main.js` | the page |
-| `test/` | node tests; `test/fixtures/reference-analysis.json` holds band levels and onsets from a fixed-point reference implementation, which the filter is checked against |
+| `test/` | node tests; `test/fixtures/known-analysis.json` holds band levels and onsets from a known-good analysis, which the filter is checked against |
 | `e2e/` | browser tests |

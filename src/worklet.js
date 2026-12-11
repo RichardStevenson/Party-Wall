@@ -1,7 +1,8 @@
 // The wall, running in the audio thread. Input: the station next door (or nothing, when the machine plays).
-// Output: what comes through. Reports go back about 50 times a second.
+// Between stations, the tuner's static goes in first. Output: what comes through. Reports go back about 50 times a second.
 import { WallFilter, COLS } from './dsp.js';
 import { Machine } from './machine.js';
+import { Tuner } from './tuner.js';
 
 class WallProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -17,7 +18,10 @@ class WallProcessor extends AudioWorkletProcessor {
       },
     });
     this.machine = null;
+    this.tuner = new Tuner(sampleRate);
     this.scratch = new Float32Array(128);
+    this.mixL = new Float32Array(128);
+    this.mixR = new Float32Array(128);
     this.sinceReport = 0;
     this.port.onmessage = (e) => this.message(e.data);
   }
@@ -27,6 +31,7 @@ class WallProcessor extends AudioWorkletProcessor {
     if (m.type === 'wall') f.setWall(m.counts, m.through);
     else if (m.type === 'burst') for (const c of m.cols) f.burst(c, m.amount);
     else if (m.type === 'strike') f.strike(m.hz, m.amp, m.fall);
+    else if (m.type === 'dial') this.tuner.set(m.hiss, m.whistle);
     else if (m.type === 'machine') {
       if (m.which === null) this.machine = null;
       else if (this.machine) this.machine.select(m.which);
@@ -53,6 +58,14 @@ class WallProcessor extends AudioWorkletProcessor {
         this.scratch.fill(0);
         inL = this.scratch;
       }
+    }
+    if (!this.tuner.quiet) { // between stations: static and a whistle, before the wall
+      if (this.mixL.length < len) { this.mixL = new Float32Array(len); this.mixR = new Float32Array(len); }
+      this.mixL.set(inL.subarray(0, len));
+      if (inR) this.mixR.set(inR.subarray(0, len));
+      this.tuner.process(this.mixL, inR ? this.mixR : null, len);
+      inL = this.mixL;
+      if (inR) inR = this.mixR;
     }
     this.filter.process(inL, inR, outL, outR, len);
     this.sinceReport += len;

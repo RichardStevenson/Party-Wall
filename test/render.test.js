@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { Game, W, COLS, ROWS, EMPTY, STATIC, CRACKED, BUILD, PLAY } from '../src/game.js';
-import { Renderer, INK, rgb } from '../src/render.js';
+import { Game, W, COLS, ROWS, EMPTY, STATIC, CRACKED, BUILD, PLAY, THROUGH, NEEDLE_X, PITCH, tapeLayout } from '../src/game.js';
+import { Renderer, INK, STATIC_INK, rgb } from '../src/render.js';
+import { stationList, LIVE } from '../src/stations.js';
 import { glyph, FONT } from '../src/font.js';
 
 function scene(height = 360, opts = {}) {
@@ -22,8 +23,8 @@ test('colours go through 5-6-5 and come out opaque', () => {
 });
 
 test('every letter the stations and the menu need is in the font', () => {
-  const words = ['PLAY', 'STATION', 'NEXT DOOR', 'BALL', 'A MISS COSTS', 'LEFT ALONE', 'WANDERS', 'STAYS', 'SLOW', 'STEADY',
-    'QUICK', 'WAITS', 'PLAYS', 'LISTENING', 'DRAG  TAP  FLICK  HOLD', '<>'];
+  const words = ['PLAY', 'NEXT DOOR', 'BALL', 'A MISS COSTS', 'LEFT ALONE', 'WANDERS', 'STAYS', 'SLOW', 'STEADY',
+    'QUICK', 'WAITS', 'PLAYS', 'DRAG  TAP  TURN  HOLD', ...stationList().map((st) => st.name)];
   for (const w of words) for (const ch of w) if (ch !== ' ') assert.ok(glyph(ch).some((v) => v), `${ch} in ${w}`);
   assert.equal(glyph('a')[0], glyph('A')[0]);
   assert.equal(glyph('~'), null);
@@ -31,7 +32,7 @@ test('every letter the stations and the menu need is in the font', () => {
 });
 
 test('the whole buffer is painted, inside the window and out', () => {
-  for (const [vw, vh, h] of [[240, 240, 240], [260, 520, 420], [427, 240, 240]]) {
+  for (const [vw, vh, h] of [[240, 300, 300], [240, 533, 533], [260, 600, 560], [533, 300, 300]]) {
     const g = scene(h), r = new Renderer(vw, vh, g);
     r.draw(g);
     for (let i = 0; i < r.buf.length; i++) assert.ok(r.buf[i] >>> 24 === 0xff, `pixel ${i} of ${vw}x${vh} is painted`);
@@ -49,7 +50,7 @@ test('the wall: bricks, mortar, a crack, a loose brick glowing, static, and ligh
   g.recount();
   const r = new Renderer(240, 300, g);
   r.draw(g);
-  const y = (row) => g.WALL_Y + row * 9 + 4;
+  const y = (row) => g.WALL_Y + row * g.RH + 4;
   assert.equal(at(r, g, 3 * 15 + 7, y(0)), INK.brick[31], 'a brick, lit by its band');
   assert.equal(at(r, g, 3 * 15, y(0)), INK.mortar, 'mortar between columns');
   assert.equal(at(r, g, 9 * 15 + 7, y(ROWS - 1)), INK.hot[31], 'loose: glowing');
@@ -87,7 +88,7 @@ test('the menu draws its rows and the legend, and hides the paddle', () => {
   const r = new Renderer(240, 420, g);
   r.draw(g);
   assert.ok(count(r, INK.menuOn) > 100, 'the chosen row');
-  assert.ok(count(r, INK.menuOff) > 400, 'the others');
+  assert.ok(count(r, INK.menuOff) > 300, 'the others');
   assert.ok(count(r, INK.legend) > 50, 'the legend');
   assert.equal(count(r, INK.padTop), 0, 'no paddle');
 });
@@ -113,8 +114,90 @@ test('the constellation: two lines when the sound holds, a cloud when nothing co
   assert.ok(rowsWithDots().size > 8, 'nothing strong enough: a cloud');
 });
 
+test('the set: a grille lit by what gets through, the dial with every name, and a needle that never moves', () => {
+  const g = scene(489);
+  g.stations = stationList();
+  g.tuned(3, g.stations[3].name);
+  g.lock = 1; g.show.fill(31);
+  const r = new Renderer(240, 489, g);
+  r.draw(g);
+  const slat = (c) => at(r, g, c * 15 + 7, g.GRILLE_Y + 1);
+  assert.equal(slat(4), INK.light[0], 'the wall whole: the grille is dark');
+  for (let row = 0; row < ROWS; row++) g.wall[row][4] = EMPTY;
+  g.recount();
+  r.draw(g);
+  assert.ok((slat(4) & 0xff) > (slat(9) & 0xff), 'a hole lights its slat');
+  const needle = () => { const ys = []; for (let y = g.GLASS_Y + 1; y < g.GLASS_Y + 43; y++) ys.push(at(r, g, NEEDLE_X, y)); return ys; };
+  const n0 = needle();
+  assert.ok(n0.every((v) => v === n0[0]), 'one line, top to bottom');
+  assert.ok(count(r, INK.cream) > 20, 'the tuned station in cream');
+  // the tape's names do not run into each other on their row
+  const t = tapeLayout(g.stations);
+  for (let i = 3; i < t.pos.length; i++) {
+    const a = g.stations[i - 3].name.length * 6, b = g.stations[i].name.length * 6;
+    assert.ok(t.pos[i] - t.pos[i - 3] > (a + b) / 2 + 4, `${g.stations[i - 3].name} and ${g.stations[i].name}`);
+  }
+  // between stations: static on the glass, the needle still in its place
+  g.needle += PITCH / 2; g.dialHeld = true; g.target = -1;
+  g.turn(16, { held: true });
+  assert.equal(g.hiss, 1);
+  r.draw(g);
+  let grey = 0;
+  for (let y = g.GLASS_Y; y < g.GLASS_Y + 44; y++) for (let x = 0; x < W; x++) if (STATIC_INK.includes(at(r, g, x, y))) grey++;
+  assert.ok(grey > 60, `static on the glass: ${grey}`);
+});
+
+test('the radio next door is only seen with the wall down, and turns away between stations', () => {
+  const g = scene(489);
+  g.stations = stationList({ live: false });
+  g.tuned(0, 'NEXT DOOR');
+  g.lock = 1;
+  const r = new Renderer(240, 489, g);
+  const radioPixels = () => {
+    let n = 0;
+    for (let y = g.WALL_END - 32; y < g.WALL_END; y++) for (let x = 100; x < 140; x++) if (INK.amber.includes(at(r, g, x, y))) n++;
+    return n;
+  };
+  r.draw(g);
+  assert.equal(radioPixels(), 0, 'not while the wall stands');
+  for (const row of g.wall) row.fill(EMPTY);
+  g.recount(); g.state = PLAY; g.ballY = g.WALL_END + 30;
+  g.step(16, {});
+  assert.equal(g.state, THROUGH);
+  r.draw(g);
+  const facing = radioPixels();
+  assert.ok(facing > 200, `facing: ${facing}`);
+  g.needle += PITCH / 2; g.target = -1; g.dialHeld = true; g.turn(16, { held: true });
+  r.draw(g);
+  assert.ok(radioPixels() < facing / 4, 'edge on between stations');
+  g.menuOn = true;
+  r.draw(g);
+  assert.equal(radioPixels(), 0, 'not behind the menu');
+});
+
+test('nothing of the ball shows past the paddle: it is lost into the grille', () => {
+  const g = scene(489);
+  g.state = PLAY; g.ballX = 120; g.ballY = g.SET_Y + 1;
+  for (const t of g.trail) { t[0] = 120; t[1] = g.SET_Y + 2; }
+  const r = new Renderer(240, 489, g);
+  r.draw(g);
+  for (let y = g.SET_Y; y < g.H; y++) for (let x = 0; x < W; x++) assert.notEqual(at(r, g, x, y), INK.white);
+});
+
+test('every station has a stream address and a name that fits', () => {
+  for (const st of LIVE) {
+    assert.ok(/^https:\/\//.test(st.url), `${st.name}: https`);
+    assert.ok(st.name.length <= 16 && st.name === st.name.toUpperCase());
+  }
+  const list = stationList();
+  assert.equal(list.filter((st) => st.where === 'london').length, 10);
+  assert.equal(new Set(LIVE.map((st) => st.url)).size, LIVE.length, 'no station twice');
+});
+
 test('the picture is as it was (golden)', () => {
-  const g = scene(360);
+  const g = scene(489);
+  g.stations = stationList();
+  g.tuned(4, g.stations[4].name);
   let s = 9;
   for (let i = 0; i < 400; i++) {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
@@ -122,7 +205,7 @@ test('the picture is as it was (golden)', () => {
       points: Array.from({ length: 100 }, (_, k) => Math.sin(k + i)) });
     g.step(20, {});
   }
-  const r = new Renderer(260, 400, g);
+  const r = new Renderer(260, 520, g);
   r.seed = 1;
   r.draw(g);
   const hash = createHash('sha256').update(Buffer.from(r.buf.buffer)).digest('hex').slice(0, 16);

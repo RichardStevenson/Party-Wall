@@ -235,8 +235,8 @@ test('the analysis is the same at 24 and 48 kHz', () => {
   }
 });
 
-test('the analysis matches the reference implementation', () => {
-  const ref = JSON.parse(readFileSync(new URL('./fixtures/reference-analysis.json', import.meta.url)));
+test('the analysis matches a known-good analysis', () => {
+  const ref = JSON.parse(readFileSync(new URL('./fixtures/known-analysis.json', import.meta.url)));
   const sigs = {
     machine0: () => { const x = new Float64Array(24000 * 6); new Machine(24000, 0).render(x); return x; },
     machine1: () => { const x = new Float64Array(24000 * 6); new Machine(24000, 1).render(x); return x; },
@@ -257,7 +257,7 @@ test('the analysis matches the reference implementation', () => {
       all += bits(rows[i].hot | want.hot[i]);
     }
     const mean = d / k;
-    assert.ok(mean < 2, `${name}: levels within ${mean.toFixed(2)} dB of the reference`);
+    assert.ok(mean < 2, `${name}: levels within ${mean.toFixed(2)} dB of the known analysis`);
     if (name !== 'sine1k') assert.ok(agree / all > 0.8, `${name}: onsets agree ${(100 * agree / all).toFixed(0)} %`);
   }
 });

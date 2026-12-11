@@ -12,7 +12,7 @@ export const COLS = 16;
 export const ROWS = 7;
 export const FLOOR = 30; // a band level under this is silence (about -50 dB of full scale)
 export const RISE = 8; // dB over the recent average that makes an onset
-export const PAIR_S = 256 / 24000; // the reference analysis step: 10.67 ms
+export const PAIR_S = 256 / 24000; // one analysis step at 24 kHz: 10.67 ms
 const HOT_S = 9 * PAIR_S; // 96 ms
 const PEAK_DECAY_S = 32 * PAIR_S;
 const OUT_GAIN = 7 / 8; // headroom for the knocks
@@ -93,7 +93,7 @@ export class WallFilter {
       this.lo[c] = Math.round(EDGE_HZ[c] / binHz);
       this.hi[c] = c === COLS - 1 ? n / 2 + 1 : Math.round(EDGE_HZ[c + 1] / binHz);
     }
-    // a sum of magnitudes measured as the reference measures it: the same tone reads the same at any rate
+    // a sum of magnitudes on one fixed scale: the same tone reads the same at any sample rate
     this.cal = (32768 / 1024) * (256 / n);
     this.re = new Float64Array(n);
     this.im = new Float64Array(n);
@@ -109,7 +109,7 @@ export class WallFilter {
     this.frames = 0;
     this.acc = new Float64Array(COLS);
     this.dt = (2 * hop) / sampleRate; // one analysis step: two frames
-    this.steps = this.dt / PAIR_S; // that step in reference steps (1 at 24 or 48 kHz)
+    this.steps = this.dt / PAIR_S; // that step in 24 kHz analysis steps (1 at 24 or 48 kHz)
 
     // per band state
     this.count = new Uint8Array(COLS);
@@ -149,7 +149,7 @@ export class WallFilter {
     if (c >= 0 && c < COLS) this.burstAmt[c] = Math.max(this.burstAmt[c], amount);
   }
 
-  // A knock: a sine at hz, amplitude amp (of 32768), dying away. `fall` is the reference's shift: the amplitude
+  // A knock: a sine at hz, amplitude amp (of 32768), dying away. `fall` is a shift: the amplitude
   // loses 1/2^fall of itself every 1/24000 s.
   strike(hz, amp, fall) {
     const t = this.tones[this.toneNext++ % 6];

@@ -1,20 +1,20 @@
 // Fingers, mouse and keys, turned into what the game understands.
 //
-// Drag anywhere: the paddle follows the drag, not the finger (a spinner, as a wheel would be). Tap: serve, or put
-// the wall back, or a menu row. Flick up or down, or tap the air above the wall: next door retunes. Hold still:
-// the menu. Keys: arrows, space or enter, [ and ], escape.
+// Where a touch lands decides what it is for, until it lifts: on the dial's glass it drags the tape; anywhere
+// else it steers the paddle (which follows the drag, not the finger). A short still touch is a tap, where it fell;
+// holding still away from the dial opens the menu. Keys: arrows, space or enter, [ and ], escape. A mouse wheel
+// turns the dial.
 
 export const HOLD_MS = 550;
 const SLOP = 9; // css pixels a touch may wander and still be a tap
 const TAP_MS = 320;
-const FLICK_PX = 46, FLICK_MS = 360;
 const KEY_SPEED = 260; // logical pixels a second with an arrow held
 
 export class Input {
   // toGame(clientX, clientY) -> { x, y } in the game's own pixels; scale() -> css pixels per game pixel;
-  // skyBottom() -> the game y where the wall starts
-  constructor(target, { toGame, scale, skyBottom, onFirst }) {
-    Object.assign(this, { target, toGame, scale, skyBottom, onFirst });
+  // zoneAt(gameY) -> 'dial' or 'play'
+  constructor(target, { toGame, scale, zoneAt = () => 'play', onFirst }) {
+    Object.assign(this, { target, toGame, scale, zoneAt, onFirst });
     this.reset();
     this.touch = null;
     this.keys = new Set();
@@ -24,13 +24,14 @@ export class Input {
     target.addEventListener('pointerup', (e) => this.up(e));
     target.addEventListener('pointercancel', () => this.cancel());
     target.addEventListener('contextmenu', (e) => e.preventDefault());
+    target.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     window.addEventListener('keydown', (e) => this.keyDown(e));
     window.addEventListener('keyup', (e) => this.keys.delete(e.key));
     window.addEventListener('blur', () => { this.keys.clear(); this.cancel(); });
   }
 
   reset() {
-    this.p = { dx: 0, rows: 0, select: false, skip: 0, home: false, tap: null };
+    this.p = { dx: 0, dial: 0, wheel: 0, held: null, lift: null, rows: 0, select: false, skip: 0, home: false, tap: null };
   }
 
   wake(e) {
@@ -41,25 +42,32 @@ export class Input {
   }
 
   down(e) {
-    if (this.touch && this.touch.id !== e.pointerId) return; // one finger steers; a second is ignored
+    if (this.touch && this.touch.id !== e.pointerId) return; // one finger at a time; a second is ignored
     e.preventDefault();
     try { this.target.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
     this.wake(e);
-    const t = (this.touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, t0: performance.now(),
-      far: 0, held: false, timer: 0 });
-    t.timer = setTimeout(() => {
-      if (this.touch === t && t.far <= SLOP) { t.held = true; this.p.home = true; }
-    }, HOLD_MS);
+    const at = this.toGame(e.clientX, e.clientY);
+    const t = (this.touch = { id: e.pointerId, zone: this.zoneAt(at.y), x0: e.clientX, y0: e.clientY, x: e.clientX,
+      t0: performance.now(), far: 0, held: false, timer: 0, track: [[performance.now(), 0]], gx: 0 });
+    if (t.zone !== 'dial')
+      t.timer = setTimeout(() => {
+        if (this.touch === t && t.far <= SLOP) { t.held = true; this.p.home = true; }
+      }, HOLD_MS);
   }
 
   move(e) {
     const t = this.touch;
     if (!t || t.id !== e.pointerId) return;
     e.preventDefault();
-    const s = this.scale();
-    this.p.dx += (e.clientX - t.x) / s;
+    const d = (e.clientX - t.x) / this.scale();
+    if (t.zone === 'dial') this.p.dial += d;
+    else this.p.dx += d;
+    t.gx += d;
     t.x = e.clientX;
     t.far = Math.max(t.far, Math.hypot(e.clientX - t.x0, e.clientY - t.y0));
+    const now = performance.now();
+    t.track.push([now, t.gx]);
+    while (t.track.length > 2 && now - t.track[0][0] > 90) t.track.shift();
   }
 
   up(e) {
@@ -70,21 +78,27 @@ export class Input {
     clearTimeout(t.timer);
     this.touch = null;
     if (t.held) return;
-    const ms = performance.now() - t.t0, dx = e.clientX - t.x0, dy = e.clientY - t.y0;
-    if (ms < FLICK_MS && Math.abs(dy) > FLICK_PX && Math.abs(dy) > 2 * Math.abs(dx)) {
-      this.p.skip = dy < 0 ? 1 : -1; // up: on; down: back
-      return;
-    }
-    if (t.far <= SLOP && ms < TAP_MS + HOLD_MS) {
-      const at = this.toGame(e.clientX, e.clientY);
-      if (at.y < this.skyBottom() && at.y >= 0) this.p.skip = at.x < 120 ? -1 : 1; // the air: change station
-      else this.p.tap = at;
-    }
+    const ms = performance.now() - t.t0;
+    // how fast the finger was going as it let go, in game pixels a second
+    const [t0, x0] = t.track[0], [t1, x1] = t.track[t.track.length - 1];
+    const vx = t1 > t0 ? ((x1 - x0) * 1000) / (t1 - t0) : 0;
+    this.p.lift = { zone: t.zone, vx };
+    if (t.far <= SLOP && ms < TAP_MS + HOLD_MS) this.p.tap = this.toGame(e.clientX, e.clientY);
   }
 
   cancel() {
-    if (this.touch) clearTimeout(this.touch.timer);
+    if (this.touch) {
+      clearTimeout(this.touch.timer);
+      this.p.lift = { zone: this.touch.zone, vx: 0 };
+    }
     this.touch = null;
+  }
+
+  wheel(e) {
+    e.preventDefault();
+    this.wake(e);
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    this.p.wheel += (e.deltaMode === 1 ? d * 16 : d) / 4;
   }
 
   keyDown(e) {
@@ -110,6 +124,7 @@ export class Input {
     if (this.keys.has('ArrowLeft')) this.p.dx -= (KEY_SPEED * ms) / 1000;
     if (this.keys.has('ArrowRight')) this.p.dx += (KEY_SPEED * ms) / 1000;
     const p = this.p;
+    p.held = this.touch && !this.touch.held ? this.touch.zone : null;
     this.reset();
     return p;
   }

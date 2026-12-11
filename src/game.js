@@ -5,25 +5,39 @@
 // cracks at the first hit and breaks at the second. A band left silent for eight seconds grows a brick back. A
 // break in reception turns a brick to static, which crumbles at a touch. When the wall is down it is a radio.
 //
+// Below the room is the set: a grille, the dial and a grip. The dial is a tape of stations sliding under a fixed
+// needle; between stations there is only static and a whistle.
+//
 // This module is pure: no DOM, no audio. It takes reports of what was heard and the player's input, and leaves
-// effects (sounds, retunes, the wall's shape) in `out` for the page to carry out.
+// effects (sounds, tunings, the wall's shape) in `out` for the page to carry out.
 import { COLS, ROWS } from './dsp.js';
 
 export { COLS, ROWS };
 export const W = 240;
 export const CW = 15;
-export const RH = 9;
+export const RH = 9; // the bricks' height on the smallest screen; a taller screen has taller bricks (game.RH)
 export const BALL_R = 3;
-export const PAD_W = 46;
+export const PAD_W = 40;
 export const EMPTY = 0, BRICK = 1, CRACKED = 2, STATIC = 3;
 export const BUILD = 0, SERVE = 1, PLAY = 2, THROUGH = 3;
-export const M_PLAY = 0, M_STATION = 1, M_STAYS = 2, M_BALL = 3, M_MISS = 4, M_ALONE = 5, M_ROWS = 6;
-export const MENU_LINE = [0, 1, 3, 4, 5, 6]; // the menu's rows; the station's name has line 2 to itself
-export const DETENT = 14; // logical pixels of drag that make one turn of a wheel
+export const M_PLAY = 0, M_STAYS = 1, M_BALL = 2, M_MISS = 3, M_ALONE = 4, M_ROWS = 5;
+export const MENU_LINE = [0, 1, 2, 3, 4];
+export const MENU_GAP = 19;
+
+// the room between the wall and the paddle: the same on every screen, so the ball takes the same time
+export const TRAVEL = 150, TRAVEL_SHORT = 132;
+export const PAD_BAND = 16; // the paddle and the gutter under it
+export const H_MIN = 300, H_MAX = 560;
+export const GLASS_H = 44; // the dial's window
+export const NEEDLE_X = W / 2;
+export const PITCH = 40, GAP_FAR = 24, GAP_MACHINE = 56; // tape pixels between stations, and between the blocks
 
 const LOOSE_MS = 1600, REST_MS = 900;
 const QUIET_GROW = 8000, QUIET_AGAIN = 4000;
 const PACE = [78, 100, 126];
+const FRICTION = 3.5; // the tape's slowing, per second
+const COAST_MIN = 40; // tape pixels a second under which a coasting tape settles on a station
+const DWELL_MS = 250, NEAR = 10;
 
 export function rng32(seed = 2463534242) {
   let s = seed >>> 0 || 1;
@@ -35,13 +49,37 @@ export function rng32(seed = 2463534242) {
   };
 }
 
+// where each station sits on the tape: a block for each kind of place, a wider gap before the machines
+export function tapeLayout(stations) {
+  const pos = [];
+  let x = 0;
+  for (let i = 0; i < stations.length; i++) {
+    if (i > 0) {
+      x += PITCH;
+      const a = stations[i - 1], b = stations[i];
+      if ((a.where || '') !== (b.where || '')) x += b.machine !== undefined ? GAP_MACHINE : GAP_FAR;
+    }
+    pos.push(x);
+  }
+  return { pos, lo: pos.length ? pos[0] : 0, hi: pos.length ? pos[pos.length - 1] : 0 };
+}
+
+// static from distance off station: none within 6 tape pixels, all of it by 20
+export function hissAt(d) {
+  return Math.max(0, Math.min(1, (d - 6) / 14));
+}
+// the whistle two stations beat at: falling to nothing as the needle comes onto one
+export function whistleAt(d) {
+  return d < 1 ? 0 : Math.min(1200, 40 * d);
+}
+
 export const DEFAULT_SETTINGS = { wanders: false, ball: 1, miss: 1, waits: false };
 
 export class Game {
-  constructor({ height = 300, seed = 2463534242, settings = {}, menu = true, robotOnly = false } = {}) {
+  constructor({ height = 300, seed = 2463534242, settings = {}, menu = true, robotOnly = false, inset = {} } = {}) {
     this.dice = rng32(seed);
     this.H = 0;
-    this.resize(height);
+    this.resize(height, inset);
     this.wall = Array.from({ length: ROWS }, () => new Uint8Array(COLS));
     this.loose = Array.from({ length: ROWS }, () => new Float64Array(COLS));
     this.rest = new Float64Array(COLS);
@@ -60,38 +98,67 @@ export class Game {
     this.bits = [];
     this.trail = Array.from({ length: 5 }, () => [W / 2, this.PAD_Y]);
     this.padX = this.padWant = W / 2;
+    this.lastDir = 0;
     this.ballX = W / 2; this.ballY = this.PAD_Y - BALL_R - 1; this.ballVx = 0; this.ballVy = 0;
     this.through = false;
     this.stateMs = 0; this.idleMs = 0; this.playMs = 0; this.buildN = 0;
     this.robot = true;
+    this.touched = false; // anyone at all, yet
     this.robotOnly = robotOnly;
     this.robotLean = 0;
-    this.wheelAcc = 0;
     this.label = '';
     this.labelMs = 0;
     this.askedMs = 0;
     this.dry = false; this.dryMs = 0; this.dryGrown = 0;
-    this.stations = []; // [{ name, ok }]
+    this.stations = []; // [{ name, ok, where?, machine? }]
     this.now = -1; // the station playing, as an index into stations
+    // the dial: where the needle reads on the tape, how fast the tape is going, and where it is headed
+    this.tape = null; this.tapeOf = null;
+    this.needle = 0; this.vel = 0; this.dialHeld = false; this.coast = false; this.target = -1;
+    this.dwell = 0; this.asked = -1; this.placed = false;
+    this.hiss = 0; this.whistle = 0; this.nearest = -1;
     this.settings = { ...DEFAULT_SETTINGS, ...settings };
     if (robotOnly) this.settings.wanders = true;
     this.menuOn = menu && !robotOnly;
-    this.menuRow = M_PLAY; this.menuEdit = false; this.menuMs = 0; this.pick = -1; this.pickMs = 0;
+    this.menuRow = M_PLAY; this.menuMs = 0;
     this.stats = { broken: 0, pierced: 0, stone: 0, staticHit: 0, regrown: 0, staticGrown: 0, missed: 0, cleared: 0,
-      paddle: 0, retunes: 0, loosened: 0, picks: 0, menus: 0 };
+      paddle: 0, retunes: 0, loosened: 0, picks: 0, menus: 0, ticks: 0 };
     this.newWall();
   }
 
-  resize(height) {
-    const H = Math.max(240, Math.min(420, Math.round(height)));
-    if (H === this.H) return;
-    const dy = this.H ? H - this.H : 0;
-    this.H = H;
-    this.WALL_Y = 30 + Math.round((H - 240) / 16); // the air above the wall: taller on a tall screen
-    this.WALL_END = this.WALL_Y + ROWS * RH;
-    this.PAD_Y = H - 14 - Math.round((H - 240) / 6); // and room under the paddle for a thumb
-    this.MENU_Y = this.WALL_END + Math.max(11, Math.round((H - this.WALL_END - 140) / 2.4));
-    if (dy && this.ballY !== undefined) this.ballY = Math.min(this.ballY, this.PAD_Y - BALL_R - 1);
+  // The screen from top to bottom: the air, the wall, the room (always the same height), the paddle's band, and
+  // the set (grille, dial, grip). What the wall, room and paddle leave goes 40:60 to the air and the set.
+  // `inset`: logical pixels the phone keeps for itself at the top and the bottom.
+  resize(height, inset = {}) {
+    const H = Math.max(H_MIN, Math.min(H_MAX, Math.round(height)));
+    const top = Math.max(0, Math.round(inset.top || 0)), bottom = Math.max(0, Math.round(inset.bottom || 0));
+    if (H === this.H && top === this.insetTop && bottom === this.insetBottom) return;
+    const oldPad = this.PAD_Y;
+    this.H = H; this.insetTop = top; this.insetBottom = bottom;
+    this.RH = H < 360 ? 9 : H < 410 ? 10 : H < 470 ? 11 : 12;
+    this.TRAVEL = H < 330 ? TRAVEL_SHORT : TRAVEL;
+    const wallH = ROWS * this.RH;
+    const spare = H - wallH - this.TRAVEL - PAD_BAND;
+    const airMin = 26 + top, setMin = 56 + bottom;
+    let air = Math.max(airMin, Math.round(spare * 0.4));
+    if (spare - air < setMin) air = Math.max(airMin, spare - setMin);
+    this.WALL_Y = air;
+    this.WALL_END = air + wallH;
+    this.PAD_Y = this.WALL_END + this.TRAVEL; // the paddle's top
+    this.LOSE_Y = this.PAD_Y + 14; // a ball past here is gone
+    this.SET_Y = this.PAD_Y + PAD_BAND;
+    const setH = H - this.SET_Y;
+    // the set: an edge, the grille, the dial's glass, and the grip under the thumb
+    this.GRILLE_Y = this.SET_Y + 1;
+    this.GRILLE_H = Math.max(8, Math.min(36, setH - 1 - 3 - GLASS_H - 3 - (24 + bottom)));
+    this.GLASS_Y = this.GRILLE_Y + this.GRILLE_H + 3;
+    this.GRIP_Y = this.GLASS_Y + GLASS_H + 3;
+    this.MENU_Y = this.WALL_END + Math.floor((this.TRAVEL - (MENU_GAP * (M_ROWS - 1) + 14)) / 2);
+    if (oldPad !== undefined && this.ballY !== undefined) this.ballY = Math.min(this.ballY + (this.PAD_Y - oldPad), this.PAD_Y - BALL_R - 1);
+  }
+
+  onGlass(y) {
+    return y >= this.GLASS_Y && y < this.GLASS_Y + GLASS_H;
   }
 
   emit(type, data = {}) {
@@ -151,12 +218,14 @@ export class Game {
   }
 
   speed() { // the more of the programme gets through, the livelier
-    return ((165 + ((ROWS * COLS - this.bricks) * 75) / (ROWS * COLS)) * PACE[this.settings.ball]) / 100;
+    return ((175 + ((ROWS * COLS - this.bricks) * 85) / (ROWS * COLS)) * PACE[this.settings.ball]) / 100;
   }
 
   launch() {
     const v = this.speed();
-    this.ballVx = (this.dice() % 2 ? 1 : -1) * v * 0.45;
+    // the ball leaves the way the paddle last went; with nobody at the wheel, either way
+    const dir = !this.robot && this.lastDir ? this.lastDir : this.dice() % 2 ? 1 : -1;
+    this.ballVx = dir * v * 0.45;
     this.ballVy = -Math.sqrt(v * v - this.ballVx * this.ballVx);
     this.state = PLAY;
     this.stateMs = 0;
@@ -171,7 +240,7 @@ export class Game {
 
   // the ball's leading edge has reached a brick; true if the ball is turned back
   meet(r, c) {
-    const kind = this.wall[r][c], x = c * CW + CW / 2, y = this.WALL_Y + r * RH + RH / 2;
+    const kind = this.wall[r][c], x = c * CW + CW / 2, y = this.WALL_Y + r * this.RH + this.RH / 2;
     const s = this.stats;
     if (kind === STATIC) {
       this.wall[r][c] = EMPTY;
@@ -208,7 +277,7 @@ export class Game {
 
   brickAt(x, y) {
     if (y < this.WALL_Y || y >= this.WALL_END || x < 0 || x >= W) return null;
-    const r = Math.floor((y - this.WALL_Y) / RH), c = Math.floor(x / CW);
+    const r = Math.floor((y - this.WALL_Y) / this.RH), c = Math.floor(x / CW);
     return this.wall[r][c] !== EMPTY ? [r, c] : null;
   }
 
@@ -255,19 +324,61 @@ export class Game {
         this.emit('burst', { cols: [0, 1, 2], amount: 3000 / 4096 });
         this.robotLean = (this.dice() % 31) - 15;
         return;
-      } else if (y > this.H + 6) {
+      } else if (y > this.LOSE_Y) {
         this.loseBall();
         return;
       }
     }
   }
 
-  // ---- stations ----
+  // ---- stations and the dial ----
+
+  layout() {
+    if (this.tapeOf !== this.stations || !this.tape || this.tape.pos.length !== this.stations.length) {
+      this.tape = tapeLayout(this.stations);
+      this.tapeOf = this.stations;
+    }
+    return this.tape;
+  }
+
+  listOk(i) { return !!(this.stations[i] && this.stations[i].ok); }
+
+  // the playable station nearest a point on the tape, and how far off it is
+  nearestTo(x) {
+    const { pos } = this.layout();
+    let best = -1, d = Infinity;
+    for (let i = 0; i < pos.length; i++) {
+      if (!this.listOk(i)) continue;
+      const e = Math.abs(pos[i] - x);
+      if (e < d) { d = e; best = i; }
+    }
+    return [best, d];
+  }
+
+  // the next playable station along from `from`, a step on or back; none past the ends
+  stepFrom(from, step) {
+    for (let i = from + step; i >= 0 && i < this.stations.length; i += step) if (this.listOk(i)) return i;
+    return -1;
+  }
+
+  // the dial is sent to a station: the tape slides there and the station is asked for when it arrives
+  dialTo(i) {
+    if (i < 0 || i >= this.stations.length) return;
+    this.target = i;
+    this.vel = 0;
+    this.coast = false;
+  }
 
   retune(step) {
     this.stats.retunes++;
     this.askedMs = 3000;
     this.emit('retune', { step });
+    if (!this.stations.length) return;
+    const [here] = this.nearestTo(this.needle);
+    const from = this.target >= 0 ? this.target : here;
+    let next = this.stepFrom(from, step);
+    if (next < 0) next = this.stepFrom(step > 0 ? -1 : this.stations.length, step); // past the end: round again
+    if (next >= 0) this.dialTo(next);
   }
 
   choose(i) {
@@ -280,10 +391,16 @@ export class Game {
   // the page says a station is now coming through
   tuned(index, name) {
     this.now = index;
+    this.asked = index;
     this.label = (name || '').toUpperCase().slice(0, 16);
     this.labelMs = 2500;
     this.sounded.fill(0);
     this.quiet.fill(0);
+    if (index >= 0 && index < this.stations.length) {
+      const p = this.layout().pos[index];
+      if (!this.placed) { this.needle = p; this.placed = true; } // the first station: the dial is already there
+      else if (!this.dialHeld && Math.abs(this.needle - p) > 0.5 && (this.target < 0 || this.target === index)) this.dialTo(index);
+    }
   }
 
   // a break in reception (the stream stalled): a brick to static, unless a retune is under way
@@ -293,6 +410,78 @@ export class Game {
 
   setDry(dry) {
     this.dry = !!dry;
+  }
+
+  // Turning the dial. `drag`: tape pixels the finger moved (the tape follows the finger, so the needle reads the
+  // other way); `held`: a finger is on it; `lift`: the finger's speed as it let go; `step`: a tap either side.
+  turn(ms, { drag = 0, held = false, lift = null, step = 0 } = {}) {
+    const t = this.layout();
+    if (!t.pos.length) return;
+    if (!this.placed) { this.needle = t.pos[Math.max(0, this.now)]; this.placed = true; }
+    const was = this.needle;
+    if (step) {
+      const [here] = this.nearestTo(this.needle);
+      const from = this.target >= 0 ? this.target : here;
+      const next = this.stepFrom(from, step);
+      if (next >= 0) this.dialTo(next);
+    }
+    if (held) {
+      this.needle -= drag;
+      if (ms > 0) this.vel = this.vel * 0.5 + 0.5 * ((-drag * 1000) / ms);
+      this.dialHeld = true;
+      this.target = -1;
+      this.coast = false;
+    } else {
+      if (this.dialHeld) { // let go: it carries on, slows, and settles on a station
+        this.dialHeld = false;
+        if (lift !== null) this.vel = -lift;
+        this.coast = true;
+      }
+      if (drag) { this.needle -= drag; this.coast = true; this.target = -1; this.vel = 0; } // a wheel
+      if (this.target >= 0) {
+        const p = t.pos[this.target];
+        this.needle += (p - this.needle) * (1 - Math.pow(0.002, ms / 1000));
+        if (Math.abs(p - this.needle) < 0.5) this.needle = p;
+      } else if (this.coast) {
+        if (Math.abs(this.vel) > COAST_MIN) {
+          this.needle += (this.vel * ms) / 1000;
+          this.vel *= Math.exp((-FRICTION * ms) / 1000);
+        } else {
+          this.vel = 0;
+          this.coast = false;
+          const [n] = this.nearestTo(this.needle);
+          if (n >= 0) this.target = n;
+        }
+      }
+    }
+    // the ends of the tape stop it dead
+    if (this.needle < t.lo) { this.needle = t.lo; this.vel = 0; }
+    if (this.needle > t.hi) { this.needle = t.hi; this.vel = 0; }
+    // a station passed under the needle: a soft knock, and a tick in the hand
+    if (this.needle !== was) {
+      const a = Math.min(was, this.needle), b = Math.max(was, this.needle);
+      for (let i = 0; i < t.pos.length; i++)
+        if (this.listOk(i) && t.pos[i] > a && t.pos[i] < b) {
+          this.stats.ticks++;
+          this.emit('strike', { hz: 220, amp: 420, fall: 8 });
+          this.emit('vibrate', { ms: 5 });
+          break;
+        }
+    }
+    const [n, d] = this.nearestTo(this.needle);
+    this.nearest = n;
+    this.hiss = n < 0 ? 1 : hissAt(d);
+    this.whistle = n < 0 ? 0 : whistleAt(d);
+    // resting on a station asks for it
+    const still = ms > 0 ? (Math.abs(this.needle - was) * 1000) / ms < 30 : true;
+    if (n >= 0 && d <= NEAR && still) this.dwell += ms; else this.dwell = 0;
+    const arrived = this.target >= 0 && this.needle === t.pos[this.target];
+    if (arrived) this.target = -1;
+    if (d > NEAR) this.asked = -1;
+    if (n >= 0 && (arrived || this.dwell >= DWELL_MS) && n !== this.asked) {
+      this.asked = n;
+      this.choose(n);
+    }
   }
 
   // a report of what next door sounds like, from the audio thread
@@ -310,27 +499,10 @@ export class Game {
 
   // ---- the menu ----
 
-  listOk(i) { return !!(this.stations[i] && this.stations[i].ok); }
-
-  pickStep(d) {
-    const n = this.stations.length;
-    if (!n) return;
-    if (this.pick < 0) this.pick = this.now < 0 ? 0 : this.now;
-    for (let i = 0; i < n; i++) {
-      this.pick = (this.pick + (d < 0 ? n - 1 : 1)) % n;
-      if (this.listOk(this.pick)) { this.pickMs = 600; break; }
-    }
-  }
-
   menuSelect(row) {
     const s = this.settings;
     switch (row) {
-      case M_PLAY: this.menuOn = false; this.menuEdit = false; return;
-      case M_STATION:
-        this.menuEdit = !this.menuEdit && this.stations.length > 0;
-        if (this.menuEdit) this.pick = this.now < 0 ? 0 : this.now;
-        else if (this.pickMs) { this.pickMs = 0; this.choose(this.pick); }
-        return;
+      case M_PLAY: this.menuOn = false; return;
       case M_STAYS: s.wanders = !s.wanders; break;
       case M_BALL: s.ball = (s.ball + 1) % 3; break;
       case M_MISS: s.miss = s.miss === 0 ? 1 : s.miss === 1 ? 3 : 0; break;
@@ -339,46 +511,39 @@ export class Game {
     this.emit('settings', { settings: { ...s } });
   }
 
-  // which menu row a point in the game's own pixels falls on (-1 for none); the station's line counts as STATION
+  // which menu row a point in the game's own pixels falls on (-1 for none)
   menuRowAt(x, y) {
-    const line = Math.floor((y - this.MENU_Y + 4) / 19);
-    if (line < 0 || line > 6) return -1;
-    if (line === 2) return M_STATION;
-    return MENU_LINE.indexOf(line);
+    const line = Math.floor((y - this.MENU_Y + 4) / MENU_GAP);
+    return line < 0 || line >= M_ROWS ? -1 : MENU_LINE.indexOf(line);
   }
 
   menuInput(inp) {
     if (inp.tap) {
       const row = this.menuRowAt(inp.tap.x, inp.tap.y);
-      if (row === M_STATION) {
-        this.menuRow = M_STATION;
-        this.menuEdit = false;
-        this.pickStep(inp.tap.x < W / 3 ? -1 : 1); // the left of the line goes back, the rest on
-      } else if (row >= 0) {
+      if (row >= 0) {
         this.menuRow = row;
         this.menuSelect(row);
       }
     }
     if (inp.select) this.menuSelect(this.menuRow);
-    if (inp.rows) {
-      if (this.menuEdit) this.pickStep(inp.rows);
-      else this.menuRow = Math.max(0, Math.min(M_ROWS - 1, this.menuRow + inp.rows));
-    }
+    if (inp.rows) this.menuRow = Math.max(0, Math.min(M_ROWS - 1, this.menuRow + inp.rows));
   }
 
   openMenu() {
     if (this.menuOn || this.robotOnly) return;
-    this.menuOn = true; this.menuRow = M_PLAY; this.menuEdit = false; this.menuMs = 0;
+    this.menuOn = true; this.menuRow = M_PLAY; this.menuMs = 0;
     this.stats.menus++;
   }
 
   // ---- a step of the game: ms since the last, and the player's input ----
-  // input: { dx: paddle pixels, rows: menu steps, select, skip: +1/-1, home, tap: {x, y} }
+  // input: { dx: paddle pixels, rows: menu steps, select, skip: +1/-1, home, tap: {x, y},
+  //          dial: tape pixels dragged on the glass, held: 'dial' | 'play' | null, lift: { zone, vx }, wheel }
   step(ms, inp = {}) {
     ms = Math.max(0, Math.min(120, ms));
     const st = this.stats, set = this.settings;
-    // an onset, as it is heard: the lowest standing brick of that band's column comes loose for a moment
-    const fresh = this.heardFresh;
+    // an onset, as it is heard: the lowest standing brick of that band's column comes loose for a moment.
+    // Nothing comes loose between stations: static has no onsets.
+    const fresh = this.heardFresh && this.hiss < 0.5;
     this.heardFresh = false;
     for (let c = 0; c < COLS; c++) {
       this.rest[c] = Math.max(0, this.rest[c] - ms);
@@ -396,29 +561,31 @@ export class Game {
     this.labelMs = Math.max(0, this.labelMs - ms);
     this.askedMs = Math.max(0, this.askedMs - ms);
     this.menuMs += ms;
-    if (this.pickMs) {
-      this.pickMs = Math.max(0, this.pickMs - ms);
-      if (!this.pickMs) this.choose(this.pick); // the choice has rested on a name: next door tunes to it
-    }
-    if (this.menuOn && this.menuMs > 30000 && !set.waits) { this.menuOn = false; this.menuEdit = false; }
+    if (this.menuOn && this.menuMs > 30000 && !set.waits) this.menuOn = false;
 
-    const touched = !this.robotOnly && (inp.dx || inp.rows || inp.select || inp.skip || inp.home || inp.tap);
-    if (touched) { this.idleMs = 0; this.robot = false; this.menuMs = 0; }
+    const touched = !this.robotOnly && (inp.dx || inp.rows || inp.select || inp.skip || inp.home || inp.tap ||
+      inp.dial || inp.held || inp.wheel);
+    if (touched) { this.idleMs = 0; this.robot = false; this.menuMs = 0; this.touched = true; }
+    // the dial: dragged on its glass, tapped either side of the needle, or (with the wall down) dragged anywhere
+    const radio = this.state === THROUGH && !this.menuOn;
+    const lift = inp.lift && (inp.lift.zone === 'dial' || (radio && inp.lift.zone === 'play')) ? inp.lift.vx : null;
+    let tap = this.robotOnly ? null : inp.tap;
+    let step = 0;
+    if (tap && this.onGlass(tap.y)) { step = tap.x < NEEDLE_X ? -1 : 1; tap = null; }
+    this.turn(ms, {
+      drag: (inp.dial || 0) + (radio ? inp.dx || 0 : 0) + (inp.wheel || 0),
+      held: inp.held === 'dial' || (radio && inp.held === 'play'),
+      lift, step,
+    });
     if (!this.robotOnly) {
-      let select = !!inp.select || (!!inp.tap && !this.menuOn);
+      let select = !!inp.select || (!!tap && !this.menuOn);
       if (!this.menuOn && inp.home) { this.openMenu(); select = false; }
-      else if (this.menuOn) { this.menuInput(inp); select = false; }
+      else if (this.menuOn) { this.menuInput({ ...inp, tap }); select = false; }
       else if (this.state === THROUGH) {
-        // the wall is down: this is a radio, and a drag is its tuning wheel. A tap puts a wall back.
-        this.wheelAcc += inp.dx || 0;
-        if (Math.abs(this.wheelAcc) >= 2 * DETENT && this.askedMs < 2400) {
-          this.retune(this.wheelAcc > 0 ? 1 : -1);
-          this.wheelAcc = 0;
-        }
-        if (select) this.newWall();
+        if (select) this.newWall(); // the wall is down: this is a radio, and a tap puts a wall back
       } else {
-        this.wheelAcc = 0;
         this.padWant += inp.dx || 0;
+        if (inp.dx) this.lastDir = inp.dx > 0 ? 1 : -1;
         if (select && this.state === SERVE) this.launch();
       }
       if (inp.skip) this.retune(inp.skip > 0 ? 1 : -1);
@@ -510,10 +677,11 @@ export class Game {
       b.vy += (ms * 420) / 1000;
       b.x += (b.vx * ms) / 1000;
       b.y += (b.vy * ms) / 1000;
-      if (b.y > this.H - 1 || b.x < 0 || b.x > W - 1) b.life = 0;
+      if (b.y > this.SET_Y - 1 || b.x < 0 || b.x > W - 1) b.life = 0;
     }
     this.bits = this.bits.filter((b) => b.life > 0);
     this.emit('wall', { counts: Array.from(this.count), through: this.through });
+    this.emit('dial', { hiss: this.hiss, whistle: this.whistle });
   }
 
   takeEffects() {

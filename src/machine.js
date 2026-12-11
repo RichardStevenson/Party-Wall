@@ -12,7 +12,7 @@ const hz = (note) => 440 * Math.pow(2, (note - 69) / 12);
 export class Machine {
   constructor(sampleRate, which = 0) {
     this.sr = sampleRate;
-    this.r = 24000 / sampleRate; // reference samples a sample
+    this.r = 24000 / sampleRate; // 24 kHz steps a sample
     const per = (shift) => Math.pow(1 - Math.pow(2, -shift), this.r);
     this.kDec = per(11); this.hDec = per(8); this.sDec = per(10); this.bDec = per(13); this.lDec = per(11);
     this.kGlide = per(9);

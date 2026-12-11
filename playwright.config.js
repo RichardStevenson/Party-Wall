@@ -13,5 +13,7 @@ export default defineConfig({
     { name: 'android', use: { ...devices['Pixel 7'], channel: process.env.PW_CHANNEL ?? 'chrome',
       launchOptions: { args: ['--autoplay-policy=user-gesture-required'] } } },
     { name: 'iphone', use: { ...devices['iPhone 14'] } },
+    // the smallest phone still sold: the set has least room here
+    { name: 'small', use: { ...devices['iPhone SE'] }, grepInvert: /@live|smoothly/ },
   ],
 });

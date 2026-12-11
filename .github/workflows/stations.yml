@@ -1,0 +1,26 @@
+name: stations
+
+# Streams move. Every week, walk the whole dial in a real browser and say which stations still come through the wall.
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dial:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright test -g @dial --project android
+        env:
+          CI: '1'
+          E2E_LIVE: '1'

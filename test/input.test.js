@@ -20,8 +20,9 @@ const key = (k, type = 'keydown', extra = {}) => window.dispatchEvent(Object.ass
 beforeEach(() => {
   target = new EventTarget();
   firsts = 0;
-  // 2 css pixels to a game pixel; the game's window starts at css (0, 0); the air ends at game y 40
-  input = new Input(target, { toGame: (x, y) => ({ x: x / 2, y: y / 2 }), scale: () => 2, skyBottom: () => 40, onFirst: () => firsts++ });
+  // 2 css pixels to a game pixel; the game's window starts at css (0, 0); the dial's glass is game y 400 to 444
+  input = new Input(target, { toGame: (x, y) => ({ x: x / 2, y: y / 2 }), scale: () => 2,
+    zoneAt: (y) => (y >= 400 && y < 444 ? 'dial' : 'play'), onFirst: () => firsts++ });
 });
 
 test('the first touch wakes the sound, once', () => {
@@ -46,22 +47,54 @@ test('a short still touch is a tap, where it fell', () => {
   assert.deepEqual(input.take(16).tap, { x: 101.5, y: 251 });
 });
 
-test('a tap in the air above the wall changes station: left back, right on', () => {
-  down(40, 20); now += 50; up(40, 20);
-  assert.equal(input.take(16).skip, -1);
-  down(400, 20); now += 50; up(400, 20);
+test('a touch that starts on the dial turns the dial, and never the paddle', () => {
+  down(200, 820);
+  let p = input.take(16);
+  assert.equal(p.held, 'dial');
+  move(160, 820); now += 30;
+  move(100, 600); now += 30; // wandering off the glass is still the dial
+  p = input.take(16);
+  assert.equal(p.dial, -50);
+  assert.equal(p.dx, 0);
+  now += 10; up(60, 600);
+  p = input.take(16);
+  assert.equal(p.lift.zone, 'dial');
+  assert.ok(p.lift.vx < -200, `let go moving left: ${p.lift.vx}`);
+  assert.equal(p.held, null);
+});
+
+test('a touch that starts anywhere else steers the paddle, even across the glass', () => {
+  down(200, 400);
+  move(260, 830);
   const p = input.take(16);
-  assert.equal(p.skip, 1);
+  assert.equal(p.held, 'play');
+  assert.equal(p.dx, 30);
+  assert.equal(p.dial, 0);
+  up(260, 830);
+});
+
+test('a flick up or down does nothing now: the dial does the tuning', () => {
+  down(200, 400); now += 100; up(200, 300);
+  const p = input.take(16);
+  assert.equal(p.skip, 0);
   assert.equal(p.tap, null);
 });
 
-test('a quick flick up or down changes station', () => {
-  down(200, 600); now += 120; move(205, 500); up(205, 480);
-  assert.equal(input.take(16).skip, 1);
-  down(200, 400); now += 120; up(190, 520);
-  assert.equal(input.take(16).skip, -1);
-  down(200, 400); now += 900; up(200, 520); // too slow to be a flick
-  assert.equal(input.take(16).skip, 0);
+test('a tap on the glass is a tap where it fell; the game steps the dial', () => {
+  down(100, 840); now += 50; up(100, 840);
+  assert.deepEqual(input.take(16).tap, { x: 50, y: 420 });
+});
+
+test('holding still on the dial is holding the tape, not the menu', async () => {
+  down(200, 840);
+  await new Promise((r) => setTimeout(r, HOLD_MS + 60));
+  assert.equal(input.take(16).home, false);
+  up(200, 840);
+});
+
+test('a mouse wheel turns the dial', () => {
+  target.dispatchEvent(Object.assign(new Event('wheel', { cancelable: true }), { deltaX: 0, deltaY: 40, deltaMode: 0 }));
+  assert.equal(input.take(16).wheel, 10);
 });
 
 test('holding still opens the menu, and is not a tap', async () => {

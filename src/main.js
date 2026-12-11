@@ -25,14 +25,14 @@ const game = new Game({
 });
 game.stations = stationList({ live });
 
-// where next door starts: where it was last time, or anywhere live (or the machine, with no network)
+// where next door starts: where it was last time, or somewhere in London (or the machine, with no network)
 function firstStation() {
   const list = game.stations;
   const at = list.findIndex((s) => s.name === kept.station);
   if (at >= 0) return at;
   if (!live || navigator.onLine === false) return list.findIndex((s) => s.machine === 0);
-  const livers = list.filter((s) => s.machine === undefined);
-  return Math.floor(Math.random() * livers.length);
+  const london = list.filter((s) => s.where === 'london');
+  return Math.floor(Math.random() * london.length);
 }
 let failTimer = 0;
 const door = new NextDoor({
@@ -41,15 +41,18 @@ const door = new NextDoor({
   onTuned: (i) => {
     game.tuned(i, game.stations[i].name);
     save({ station: game.stations[i].name });
+    media(i);
   },
   onGap: () => game.gap(),
   onDry: (d) => game.setDry(d),
   onFail: (i) => {
-    // it would not come through: the wall turns to static for a moment, then next door tries something else
+    // it would not come through: its mark on the dial goes dark, and the dial slides on to the next
     game.stations[i].ok = false;
     game.setDry(true);
     clearTimeout(failTimer);
-    failTimer = setTimeout(() => tuneTo(nextStation(game.stations, i, 1)), 2500);
+    failTimer = setTimeout(() => {
+      if (!game.dialHeld) game.dialTo(nextStation(game.stations, i, 1));
+    }, 2500);
   },
 });
 
@@ -60,11 +63,34 @@ function tuneTo(i) {
   door.tune(i, game.stations[i]);
 }
 
-// ---- the screen: the game's 240 pixels across, as tall as the phone allows, the wall carrying on around it ----
+// the lock screen shows who is next door, and its buttons turn the dial
+function media(i) {
+  if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: game.stations[i].name, artist: 'PARTY WALL',
+      artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] });
+  } catch (e) { /* not offered */ }
+}
+if ('mediaSession' in navigator) {
+  const on = (what, f) => { try { navigator.mediaSession.setActionHandler(what, f); } catch (e) { /* not offered */ } };
+  on('nexttrack', () => game.retune(1));
+  on('previoustrack', () => game.retune(-1));
+  on('pause', () => { if (door.ctx) door.ctx.suspend().catch(() => {}); navigator.mediaSession.playbackState = 'paused'; });
+  on('play', () => { if (door.ctx) door.ctx.resume().catch(() => {}); navigator.mediaSession.playbackState = 'playing'; });
+}
+
+// ---- the screen: 240 pixels across, as tall as the phone, kept clear of what the phone keeps for itself ----
+const probe = document.createElement('div');
+probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;' +
+  'padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)';
+document.body.appendChild(probe);
 let scale = 1, vw = W, vh = 300, renderer, image;
 function layout() {
   const iw = window.innerWidth, ih = window.innerHeight;
-  game.resize((W * ih) / iw);
+  const cs = getComputedStyle(probe);
+  const insetTop = parseFloat(cs.paddingTop) || 0, insetBottom = parseFloat(cs.paddingBottom) || 0;
+  const s0 = iw / W;
+  game.resize((W * ih) / iw, { top: insetTop / s0, bottom: insetBottom / s0 });
   scale = Math.min(iw / W, ih / game.H);
   vw = Math.ceil(iw / scale);
   vh = Math.ceil(ih / scale);
@@ -80,13 +106,14 @@ layout();
 window.addEventListener('resize', layout);
 window.addEventListener('orientationchange', () => setTimeout(layout, 200));
 
+const toGame = (cx, cy) => {
+  const r = canvas.getBoundingClientRect();
+  return { x: (cx - r.left) / scale - renderer.ox, y: (cy - r.top) / scale - renderer.oy };
+};
 const input = new Input(canvas, {
-  toGame: (cx, cy) => {
-    const r = canvas.getBoundingClientRect();
-    return { x: (cx - r.left) / scale - renderer.ox, y: (cy - r.top) / scale - renderer.oy };
-  },
+  toGame,
   scale: () => scale,
-  skyBottom: () => game.WALL_Y,
+  zoneAt: (y) => (game.onGlass(y) ? 'dial' : 'play'),
   onFirst: () => {
     // the first touch lets the page make sound; next door's radio comes on
     door.unlock();
@@ -108,7 +135,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && door.ctx) { door.ctx.resume().catch(() => {}); wake(); }
 });
 
-let lastWall = '';
+let lastWall = '', lastDial = '';
 function carryOut(effects) {
   for (const f of effects) {
     switch (f.type) {
@@ -117,9 +144,16 @@ function carryOut(effects) {
         if (k !== lastWall) { lastWall = k; door.send({ type: 'wall', counts: f.counts, through: f.through }); }
         break;
       }
+      case 'dial': {
+        // static until the station is really playing: a slow stream sounds like tuning, not a fault
+        const hiss = door.pending ? 1 : f.hiss;
+        door.hiss = hiss;
+        const k = `${hiss.toFixed(3)} ${Math.round(f.whistle)}`;
+        if (k !== lastDial && door.ready) { lastDial = k; door.send({ type: 'dial', hiss, whistle: f.whistle }); }
+        break;
+      }
       case 'strike': if (door.ready) door.send(f); break;
       case 'burst': if (door.ready) door.send(f); break;
-      case 'retune': if (door.ctx) tuneTo(nextStation(game.stations, game.now, f.step)); break;
       case 'choose': if (door.ctx) tuneTo(f.index); break;
       case 'settings': save({ settings: f.settings }); break;
       case 'vibrate': try { if (navigator.vibrate) navigator.vibrate(f.ms); } catch (e) { /* not here */ } break;
@@ -144,4 +178,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // for the tests: a window onto the game
-window.partyWall = { game, door, input, get renderer() { return renderer; }, layout: Object.assign(layout, { ox: () => renderer.ox, oy: () => renderer.oy }) };
+window.partyWall = { game, door, input, toGame, get renderer() { return renderer; },
+  layout: Object.assign(layout, { ox: () => renderer.ox, oy: () => renderer.oy }) };

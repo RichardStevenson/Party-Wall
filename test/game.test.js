@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Game, W, COLS, ROWS, EMPTY, BRICK, CRACKED, STATIC, BUILD, SERVE, PLAY, THROUGH, M_PLAY, M_STATION, M_STAYS,
-  M_BALL, M_MISS, M_ALONE, MENU_LINE, DETENT, BALL_R } from '../src/game.js';
+import { Game, W, COLS, ROWS, EMPTY, BRICK, CRACKED, STATIC, BUILD, SERVE, PLAY, THROUGH, M_PLAY, M_STAYS,
+  M_BALL, M_MISS, M_ALONE, M_ROWS, MENU_LINE, MENU_GAP, BALL_R, PAD_W, NEEDLE_X, PITCH, GLASS_H, H_MIN, H_MAX,
+  tapeLayout, hissAt, whistleAt } from '../src/game.js';
+import { stationList } from '../src/stations.js';
 import { WallFilter } from '../src/dsp.js';
 import { Machine } from '../src/machine.js';
 
@@ -41,11 +43,11 @@ test('a tap serves the ball; a drag moves the paddle, kept inside the room', () 
   g2.step(16, { dx: 30 });
   assert.equal(g2.padWant, x0 + 30);
   g2.step(16, { dx: -1000 });
-  assert.equal(g2.padWant, 23, 'not past the left wall');
+  assert.equal(g2.padWant, PAD_W / 2, 'not past the left wall');
   for (let i = 0; i < 20; i++) g2.step(16, {});
-  assert.equal(g2.padX, 23);
+  assert.equal(g2.padX, PAD_W / 2);
   g2.step(16, { dx: 5000 });
-  assert.equal(g2.padWant, W - 23);
+  assert.equal(g2.padWant, W - PAD_W / 2);
 });
 
 test('stone cracks at the first hit and breaks at the second; a loose brick lets the ball straight through', () => {
@@ -190,22 +192,28 @@ test('the ball comes off the paddle by where it lands, and never faster than the
   g.settings.ball = 2; assert.ok(g.speed() > slow * 1.5);
 });
 
-test('the wall down is a radio: a drag tunes it, a tap puts the wall back', () => {
+test('the wall down is a radio: a drag anywhere turns the dial, a tap puts the wall back', () => {
   const g = built();
+  g.stations = stationList({ live: false });
+  g.tuned(0, 'NEXT DOOR');
   for (let r = 0; r < ROWS; r++) g.wall[r].fill(EMPTY);
   g.wall[0][0] = BRICK; g.recount();
   g.state = PLAY; g.robot = false; g.idleMs = 0;
-  g.ballX = 5; g.ballY = g.WALL_Y + 9 + 4; g.ballVx = 0; g.ballVy = -200;
+  g.ballX = 5; g.ballY = g.WALL_Y + g.RH + 4; g.ballVx = 0; g.ballVy = -200;
   g.loose[0][0] = 1000;
   g.step(20, {});
   assert.equal(g.state, THROUGH);
   assert.equal(g.through, true);
   const fx = g.takeEffects();
   assert.ok(fx.some((e) => e.type === 'wall' && e.through === true), 'the station plays whole');
-  g.step(16, { dx: DETENT });
-  assert.ok(!g.takeEffects().some((e) => e.type === 'retune'), 'one detent is not enough');
-  g.step(16, { dx: DETENT });
-  assert.ok(g.takeEffects().some((e) => e.type === 'retune' && e.step === 1), 'two detents move a station on');
+  const n0 = g.needle;
+  for (let i = 0; i < 10; i++) g.step(16, { dx: -5, held: 'play' }); // dragging the tape left reads on
+  assert.equal(g.needle, n0 + 50);
+  assert.equal(g.padWant, W / 2, 'the paddle is not steered');
+  g.step(16, { lift: { zone: 'play', vx: 0 } });
+  for (let i = 0; i < 100; i++) g.step(16, {});
+  assert.equal(g.needle, tapeLayout(g.stations).pos[1], 'it settles on the nearest station');
+  assert.ok(g.takeEffects().some((e) => e.type === 'choose' && e.index === 1), 'and asks for it');
   g.step(16, { tap: { x: 100, y: 200 } });
   assert.equal(g.state, BUILD);
   assert.equal(g.through, false);
@@ -223,12 +231,21 @@ test('left alone, the cleared wall comes back after a while', () => {
   assert.ok(g.takeEffects().some((e) => e.type === 'retune'), 'and next door finds something else');
 });
 
-test('skip retunes; a retune names the station through the bricks', () => {
+test('skip retunes: the dial slides to the next station and asks for it there; a retune names the station', () => {
   const g = built();
+  g.stations = stationList({ live: false });
+  g.tuned(0, 'NEXT DOOR');
+  const { pos } = tapeLayout(g.stations);
   g.step(16, { skip: 1 });
   assert.ok(g.takeEffects().some((e) => e.type === 'retune' && e.step === 1));
+  assert.equal(g.target, 1);
+  let chosen = [];
+  for (let i = 0; i < 120; i++) { g.step(16, {}); chosen = chosen.concat(g.takeEffects().filter((e) => e.type === 'choose')); }
+  assert.equal(g.needle, pos[1]);
+  assert.deepEqual(chosen.map((e) => e.index), [1], 'asked for once, on arrival');
+  g.tuned(1, 'UPSTAIRS');
   g.step(16, { skip: -1 });
-  assert.ok(g.takeEffects().some((e) => e.type === 'retune' && e.step === -1));
+  assert.equal(g.target, 0);
   g.sounded.fill(1);
   g.tuned(3, 'Fip groove');
   assert.equal(g.label, 'FIP GROOVE');
@@ -241,10 +258,8 @@ test('skip retunes; a retune names the station through the bricks', () => {
 
 test('the menu: tap a row to change it; it starts the game, and the settings come out', () => {
   const g = new Game({ height: 420, seed: 3 });
-  g.stations = [{ name: 'ONE', ok: true }, { name: 'TWO', ok: false }, { name: 'THREE', ok: true }];
-  g.now = 0;
   assert.equal(g.menuOn, true);
-  const tap = (row) => ({ tap: { x: 150, y: g.MENU_Y + 19 * MENU_LINE[row] + 6 } });
+  const tap = (row) => ({ tap: { x: 150, y: g.MENU_Y + MENU_GAP * MENU_LINE[row] + 6 } });
   for (const [row, key, want] of [[M_STAYS, 'wanders', true], [M_BALL, 'ball', 2], [M_MISS, 'miss', 3], [M_ALONE, 'waits', true]]) {
     g.step(16, tap(row));
     assert.equal(g.settings[key], want, `row ${row}`);
@@ -253,15 +268,9 @@ test('the menu: tap a row to change it; it starts the game, and the settings com
   }
   g.step(16, tap(M_BALL));
   assert.equal(g.settings.ball, 0, 'round again');
-  // the station line: a tap moves the choice on, past one that will not play; resting there tunes
-  g.step(16, { tap: { x: 200, y: g.MENU_Y + 19 * 2 + 6 } });
-  assert.equal(g.pick, 2);
-  g.takeEffects();
-  for (let i = 0; i < 40; i++) g.step(20, {});
-  assert.ok(g.takeEffects().some((e) => e.type === 'choose' && e.index === 2));
-  g.step(16, { tap: { x: 20, y: g.MENU_Y + 19 * 2 + 6 } }); // the left of the line: back
-  assert.equal(g.pick, 0);
   assert.equal(g.menuRowAt(10, g.MENU_Y - 30), -1);
+  assert.equal(g.menuRowAt(10, g.MENU_Y + MENU_GAP * M_ROWS + 10), -1);
+  assert.ok(g.MENU_Y > g.WALL_END && g.MENU_Y + MENU_GAP * (M_ROWS - 1) + 14 < g.PAD_Y, 'the menu fits the room');
   g.step(16, tap(M_PLAY));
   assert.equal(g.menuOn, false);
 });
@@ -283,14 +292,13 @@ test('the menu by keys; Home opens it in play, and the game waits', () => {
   const [x, y] = [g.ballX, g.ballY];
   for (let i = 0; i < 20; i++) g.step(20, {});
   assert.deepEqual([g.ballX, g.ballY], [x, y], 'the ball waits');
-  g.step(16, { rows: 1 }); g.step(16, { select: true }); // STATION: choose
-  assert.equal(g.menuEdit, false, 'no stations, nothing to choose');
-  g.stations = [{ name: 'A', ok: true }, { name: 'B', ok: true }];
-  g.step(16, { select: true });
-  assert.equal(g.menuEdit, true);
-  g.step(16, { rows: 1 });
-  g.step(16, { select: true });
-  assert.ok(g.takeEffects().some((e) => e.type === 'choose' && e.index === 1));
+  g.step(16, { rows: 1 }); g.step(16, { select: true }); // NEXT DOOR: wanders
+  assert.equal(g.settings.wanders, true);
+  // the dial still turns with the menu open
+  g.stations = stationList({ live: false });
+  g.tuned(0, 'NEXT DOOR');
+  g.step(16, { tap: { x: 200, y: g.GLASS_Y + 10 } });
+  assert.equal(g.target, 1);
 });
 
 test('the menu gives way to the game after 30 s, unless it was told to wait', () => {
@@ -313,17 +321,72 @@ test('a touch takes the game from the robot; 20 s alone gives it back', () => {
   assert.equal(g.robot, true);
 });
 
-test('a tall screen gives the room more height and keeps everything inside', () => {
-  for (const h of [100, 240, 300, 420, 900]) {
+// the phones: an SE with its bars, an iPhone, a Pixel, a Pixel installed; and the ends of the range
+const HEIGHTS = [300, 330, 351, 409, 489, 533, 560];
+
+test('every screen: the room is the same, the zones add up, and the set has room for the dial', () => {
+  for (const h of [100, ...HEIGHTS, 900]) {
     const g = new Game({ height: h, menu: false });
-    assert.ok(g.H >= 240 && g.H <= 420);
-    assert.ok(g.WALL_Y >= 30 && g.WALL_END < g.MENU_Y && g.MENU_Y + 19 * 6 + 14 <= g.H);
-    assert.ok(g.PAD_Y + 5 < g.H);
+    assert.ok(g.H >= H_MIN && g.H <= H_MAX);
+    const air = g.WALL_Y, wall = g.WALL_END - g.WALL_Y, room = g.PAD_Y - g.WALL_END, set = g.H - g.SET_Y;
+    assert.equal(air + wall + room + 16 + set, g.H, `zones add up at ${g.H}`);
+    assert.ok(room === 150 || (g.H < 330 && room === 132), `the room is fixed (${room} at ${g.H})`);
+    assert.equal(wall, ROWS * g.RH);
+    assert.ok(air >= 26, `air ${air} at ${g.H}`);
+    assert.ok(set >= 56, `set ${set} at ${g.H}`);
+    assert.ok(g.GRILLE_Y > g.SET_Y && g.GLASS_Y >= g.GRILLE_Y + 8 && g.GLASS_Y + GLASS_H <= g.H, `the glass fits at ${g.H}`);
+    assert.ok(g.MENU_Y > g.WALL_END && g.MENU_Y + MENU_GAP * (M_ROWS - 1) + 14 < g.PAD_Y);
   }
-  const g = built({ height: 420 });
-  g.ballY = 400;
-  g.resize(240);
-  assert.ok(g.ballY < g.PAD_Y);
+  // the phone's own bars come out of the air and the grip, not the room
+  const a = new Game({ height: 489, menu: false }), b = new Game({ height: 489, menu: false, inset: { top: 20, bottom: 14 } });
+  assert.equal(b.PAD_Y - b.WALL_END, a.PAD_Y - a.WALL_END);
+  assert.ok(b.WALL_Y >= 46 && b.H - b.GRIP_Y >= 24 + 14);
+  const g = built({ height: 533 });
+  g.ballY = g.PAD_Y - 20;
+  g.resize(351);
+  assert.ok(g.ballY < g.PAD_Y && g.ballY > g.WALL_END, 'a ball in the room stays in the room');
+});
+
+// The feel: the ball takes the same time from the wall to the paddle on every phone, and it is quick enough.
+function descent(h, bricksGone = 0, ball = 1) {
+  const g = new Game({ height: h, menu: false, settings: { ball } });
+  for (let i = 0; i < 80 && g.state === BUILD; i++) g.step(20, {});
+  for (let i = 0; i < bricksGone; i++) g.wall[Math.floor(i / COLS)][i % COLS] = EMPTY;
+  g.recount();
+  const v = g.speed(), vy = Math.sqrt(v * v - (0.45 * v) ** 2);
+  return (g.PAD_Y - g.WALL_END) / vy; // seconds, at the serve's angle
+}
+test('the ball falls from the wall to the paddle in about a second on every phone, quicker as the wall goes', () => {
+  const full = [351, 409, 489, 533].map((h) => descent(h));
+  for (const t of full) assert.ok(t >= 0.85 && t <= 1.05, `a whole wall: ${t.toFixed(3)} s`);
+  assert.ok(Math.max(...full) / Math.min(...full) < 1.05, 'the same on every phone');
+  for (const h of [351, 409, 489, 533]) {
+    const t = descent(h, ROWS * COLS - 1);
+    assert.ok(t >= 0.58 && t <= 0.70, `nearly clear: ${t.toFixed(3)} s`);
+    assert.ok(descent(h, ROWS * COLS - 1, 2) >= 0.45, 'QUICK is still playable');
+    assert.ok(descent(h, 0, 0) <= 1.3, 'SLOW is not dull');
+  }
+});
+
+test('a missed ball is gone soon after it passes the paddle, into the grille', () => {
+  const g = built({ height: 489 });
+  g.state = PLAY; g.robot = false; g.idleMs = 0; g.robotOnly = false;
+  g.padX = g.padWant = 30;
+  g.ballX = 200; g.ballY = g.PAD_Y + 1; g.ballVx = 0; g.ballVy = g.speed();
+  let ms = 0;
+  while (g.state === PLAY && ms < 1000) { g.step(10, {}); ms += 10; }
+  assert.equal(g.state, SERVE);
+  assert.ok(ms <= 150, `lost after ${ms} ms`);
+});
+
+test('the serve leaves the way the paddle last went', () => {
+  for (const dir of [1, -1]) {
+    const g = built();
+    g.step(16, { dx: dir * 3 });
+    g.step(16, { tap: { x: 120, y: 200 } });
+    assert.equal(g.state, PLAY);
+    assert.equal(Math.sign(g.ballVx), dir);
+  }
 });
 
 test('the same seed plays the same game', () => {

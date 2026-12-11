@@ -38,7 +38,10 @@ test('the page fills the phone, the wall goes up behind the menu, nothing goes w
   expect(box.width).toBeGreaterThanOrEqual(vp.width - 1);
   expect(box.height).toBeGreaterThanOrEqual(vp.height - 1);
   expect(await game(page, () => window.partyWall.game.menuOn)).toBe(true);
-  expect(await game(page, () => window.partyWall.game.H)).toBeGreaterThan(300); // a tall phone, a tall room
+  const g = await game(page, () => { const g = window.partyWall.game; return { H: g.H, room: g.PAD_Y - g.WALL_END, oy: window.partyWall.layout.oy() }; });
+  expect(g.H).toBeGreaterThan(380); // a tall phone: the air and the set take the height
+  expect(g.room).toBe(150); // the room never does
+  expect(g.oy).toBe(0); // no dead wall above or below
   expect(errors).toEqual([]);
 });
 
@@ -77,27 +80,20 @@ test('the wall really filters what is heard', async ({ page }) => {
   expect(open_ - shut).toBeGreaterThan(12);
 });
 
-test('a drag moves the paddle; a flick changes the station; holding opens the menu', async ({ page }) => {
+test('a drag in the room or on the grip moves the paddle and leaves the station alone; holding opens the menu', async ({ page }) => {
   await open(page);
   await start(page);
-  const before = await game(page, () => window.partyWall.game.padWant);
-  const a = await center(page, 100, 300);
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  for (let i = 1; i <= 8; i++) await page.mouse.move(a.x + i * 8, a.y);
-  await page.mouse.up();
-  const after = await game(page, () => window.partyWall.game.padWant);
-  expect(after).toBeGreaterThan(before + 20);
-  // flick up: next door retunes
-  await page.mouse.move(a.x, a.y + 60);
-  await page.mouse.down();
-  await page.mouse.move(a.x, a.y - 10, { steps: 3 });
-  await page.mouse.up();
-  await expect.poll(() => game(page, () => window.partyWall.game.label)).toBe('UPSTAIRS');
-  // a tap in the air, on the left: back again
-  await tapGame(page, 30, 8);
-  await expect.poll(() => game(page, () => window.partyWall.game.label)).toBe('NEXT DOOR');
-  // hold still
+  for (const gy of [await game(page, () => window.partyWall.game.WALL_END + 60), await game(page, () => window.partyWall.game.GRIP_Y + 12)]) {
+    const before = await game(page, () => window.partyWall.game.padWant);
+    const a = await center(page, 100, gy);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i++) await page.mouse.move(a.x + i * 8, a.y);
+    await page.mouse.up();
+    expect(await game(page, () => window.partyWall.game.padWant)).toBeGreaterThan(before + 20);
+    expect(await game(page, () => window.partyWall.game.label)).toBe('NEXT DOOR');
+  }
+  const a = await center(page, 100, await game(page, () => window.partyWall.game.WALL_END + 60));
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.waitForTimeout(700);
@@ -105,10 +101,35 @@ test('a drag moves the paddle; a flick changes the station; holding opens the me
   expect(await game(page, () => window.partyWall.game.menuOn)).toBe(true);
 });
 
+test('the dial: dragging the tape passes through static to the next station, which comes through the wall', async ({ page }) => {
+  const errors = await open(page);
+  await start(page);
+  const pad = await game(page, () => window.partyWall.game.padWant);
+  const y = await game(page, () => window.partyWall.game.GLASS_Y + 22);
+  const a = await center(page, 160, y), b = await center(page, 120, y);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move((a.x + b.x) / 2, a.y, { steps: 4 }); // half a station along: between them
+  await expect.poll(() => game(page, () => window.partyWall.door.hiss)).toBeGreaterThan(0.5);
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  await page.waitForTimeout(400); // rests there
+  await page.mouse.up();
+  await expect.poll(() => game(page, () => window.partyWall.game.label), { timeout: 5000 }).toBe('UPSTAIRS');
+  await expect.poll(() => game(page, () => window.partyWall.door.hiss)).toBe(0);
+  expect(await game(page, () => window.partyWall.game.padWant)).toBe(pad); // the paddle never moved
+  // a tap left of the needle: back a station
+  await tapGame(page, 40, y);
+  await expect.poll(() => game(page, () => window.partyWall.game.label), { timeout: 5000 }).toBe('NEXT DOOR');
+  // the lock screen knows
+  const title = await game(page, () => navigator.mediaSession && navigator.mediaSession.metadata && navigator.mediaSession.metadata.title);
+  if (title !== undefined && title !== null) expect(title).toBe('NEXT DOOR');
+  expect(errors).toEqual([]);
+});
+
 test('settings are kept for next time', async ({ page }) => {
   await open(page);
-  const y = await game(page, () => window.partyWall.game.MENU_Y + 19 * 4 + 6);
-  await tapGame(page, 200, 120); // wakes the sound (a tap on nothing)
+  const y = await game(page, () => window.partyWall.game.MENU_Y + 19 * 2 + 6);
+  await tapGame(page, 200, await game(page, () => window.partyWall.game.WALL_Y + 10)); // wakes the sound (a tap on nothing)
   await page.waitForFunction(() => window.partyWall.door.ready);
   await tapGame(page, 60, y); // BALL: STEADY -> QUICK
   await expect.poll(() => game(page, () => window.partyWall.game.settings.ball)).toBe(2);
@@ -147,7 +168,7 @@ test('turned on its side, it still fits', async ({ page }) => {
   await page.waitForTimeout(400);
   const box = await page.locator('#screen').boundingBox();
   expect(box.width).toBeGreaterThanOrEqual(vp.height - 1);
-  expect(await game(page, () => window.partyWall.game.H)).toBe(240);
+  expect(await game(page, () => window.partyWall.game.H)).toBe(300);
   expect(errors).toEqual([]);
 });
 
@@ -164,4 +185,29 @@ test('@live next door plays a real station through the wall', async ({ page, bro
   await expect.poll(() => game(page, () => window.partyWall.game.stats.loosened), { timeout: 20000 }).toBeGreaterThan(0);
   console.log(`  live: ${name}, lock ${await game(page, () => window.partyWall.game.lock.toFixed(2))}`);
   expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+});
+
+// Streams drift: this walks the whole dial and says which stations really come through the wall.
+test('@live @dial every station on the dial plays through the wall', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'the Linux WebKit build has no MP3 decoder');
+  test.setTimeout(20 * 60000);
+  await open(page, '/');
+  await tapGame(page, 60, await game(page, () => window.partyWall.game.MENU_Y + 6));
+  await page.waitForFunction(() => window.partyWall.door.ready);
+  const n = await game(page, () => window.partyWall.game.stations.filter((st) => st.machine === undefined).length);
+  const dead = [];
+  for (let i = 0; i < n; i++) {
+    const name = await page.evaluate((k) => { const p = window.partyWall; p.game.stations[k].ok = true; p.game.dialTo(k); return p.game.stations[k].name; }, i);
+    let ok = false;
+    try {
+      await page.waitForFunction((k) => {
+        const p = window.partyWall;
+        return p.door.index === k && p.door.playing && !p.door.dry && p.game.label;
+      }, i, { timeout: 25000 });
+      ok = true;
+    } catch (e) { /* would not play */ }
+    console.log(`  ${ok ? 'plays ' : 'SILENT'} ${name}`);
+    if (!ok) dead.push(name);
+  }
+  expect(dead.length, `silent: ${dead.join(', ')}`).toBeLessThanOrEqual(Math.floor(n / 5));
 });
