@@ -152,6 +152,9 @@ export class Renderer {
     const { buf, vw, ox, oy } = this;
     const put = (x, y, ink) => { buf[(oy + y) * vw + ox + x] = ink; };
     for (let x = 0; x < W; x++) put(x, g.SET_Y, INK.edge);
+    for (let y = g.SET_Y + 1; y < g.GLASS_Y; y++) for (let x = 0; x < W; x++) put(x, y, INK.ribDark);
+    this.drawDial(g); // the dial at the top of the set, out of the thumb's way
+    for (let y = g.GLASS_Y + GLASS_H; y < g.GRILLE_Y; y++) for (let x = 0; x < W; x++) put(x, y, INK.ribDark);
     // the grille: a slat for each band, lit by what gets through it, slotted every third line
     for (let y = g.GRILLE_Y; y < g.GRILLE_Y + g.GRILLE_H; y++) {
       const slot = (y - g.GRILLE_Y) % 3 === 2;
@@ -160,17 +163,15 @@ export class Renderer {
         put(x, y, slot || xin < 2 || xin > 12 ? INK.slot : INK.light[Math.min(31, lit[c + 1] >> 3)]);
       }
     }
-    for (let y = g.GRILLE_Y + g.GRILLE_H; y < g.GLASS_Y; y++) for (let x = 0; x < W; x++) put(x, y, INK.ribDark);
-    this.drawDial(g);
     // the grip: ribbed, under the thumb
-    for (let y = g.GRIP_Y - 3; y < g.H; y++) {
-      const ink = y < g.GRIP_Y ? INK.ribDark : (y - g.GRIP_Y) % 4 === 0 ? INK.rib : INK.ribDark;
+    for (let y = g.GRIP_Y; y < g.H; y++) {
+      const ink = y === g.GRIP_Y ? INK.ribDark : (y - g.GRIP_Y) % 4 === 0 ? INK.rib : INK.ribDark;
       for (let x = 0; x < W; x++) put(x, y, ink);
     }
     if (g.menuOn || !g.touched) {
       const legend = 'DRAG  TAP  TURN  HOLD';
-      const ly = g.GRIP_Y + Math.max(4, Math.floor((g.H - g.insetBottom - g.GRIP_Y - 7) / 2));
-      if (ly + 7 <= g.H) this.text(Math.floor((W - 6 * legend.length) / 2) + 1, ly, legend, INK.legend, 1);
+      const ly = g.GRIP_Y + Math.max(2, Math.floor((g.H - g.insetBottom - g.GRIP_Y - 7) / 2));
+      if (ly + 7 <= g.H && g.H - g.GRIP_Y >= 11) this.text(Math.floor((W - 6 * legend.length) / 2) + 1, ly, legend, INK.legend, 1);
     }
   }
 

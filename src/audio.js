@@ -68,6 +68,21 @@ export class NextDoor {
     return this.unlocking;
   }
 
+  // A browser lets a page make sound only in answer to a finger lifting, a click or a key, and the first touch
+  // going down is none of those. So every such moment tries again: the sound comes on, and a stream that was
+  // refused starts, until both are running.
+  kick() {
+    if (!this.ctx) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    const el = this.el;
+    if (el && this.station && this.station.machine === undefined && el.getAttribute('src') && el.paused)
+      el.play().catch(() => {});
+  }
+
+  get running() {
+    return !!this.ctx && this.ctx.state === 'running';
+  }
+
   send(m) {
     if (this.node) this.node.port.postMessage(m);
     else if (m.type === 'wall') this.queue = this.queue.filter((q) => q.type !== 'wall').concat([m]);

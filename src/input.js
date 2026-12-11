@@ -19,15 +19,18 @@ export function gain(speed) {
 export class Input {
   // toGame(clientX, clientY) -> { x, y } in the game's own pixels; scale() -> css pixels per game pixel;
   // zoneAt(gameY) -> 'dial' or 'play'
-  constructor(target, { toGame, scale, zoneAt = () => 'play', onFirst }) {
-    Object.assign(this, { target, toGame, scale, zoneAt, onFirst });
+  // onGesture() is called for every lift of a finger, click and key: the moments a browser allows sound to start
+  constructor(target, { toGame, scale, zoneAt = () => 'play', onFirst, onGesture }) {
+    Object.assign(this, { target, toGame, scale, zoneAt, onFirst, onGesture });
     this.reset();
     this.touch = null;
     this.keys = new Set();
     this.first = true;
     target.addEventListener('pointerdown', (e) => this.down(e));
     target.addEventListener('pointermove', (e) => this.move(e));
-    target.addEventListener('pointerup', (e) => this.up(e));
+    target.addEventListener('pointerup', (e) => { this.up(e); this.gesture(); });
+    target.addEventListener('touchend', () => this.gesture(), { passive: true });
+    target.addEventListener('click', () => this.gesture());
     target.addEventListener('pointercancel', () => this.cancel());
     target.addEventListener('contextmenu', (e) => e.preventDefault());
     target.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
@@ -38,6 +41,10 @@ export class Input {
 
   reset() {
     this.p = { dx: 0, dial: 0, wheel: 0, held: null, lift: null, rows: 0, select: false, skip: 0, home: false, tap: null };
+  }
+
+  gesture() {
+    if (this.onGesture) this.onGesture();
   }
 
   wake(e) {
@@ -118,6 +125,7 @@ export class Input {
     if (!handled.includes(k)) return;
     e.preventDefault();
     this.wake(e);
+    this.gesture();
     if (e.repeat && k !== 'ArrowLeft' && k !== 'ArrowRight') return;
     this.keys.add(k);
     if (k === 'ArrowUp') this.p.rows -= 1;

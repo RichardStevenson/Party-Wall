@@ -56,6 +56,17 @@ test('a tap on PLAY turns on next door: the machine comes through the wall and i
   expect(errors).toEqual([]);
 });
 
+test('a finger, not a mouse: one tap on PLAY and the sound comes on', async ({ page, browserName }) => {
+  const errors = await open(page);
+  const p = await center(page, 60, await game(page, () => window.partyWall.game.MENU_Y + 6));
+  await page.touchscreen.tap(p.x, p.y);
+  await expect.poll(() => game(page, () => window.partyWall.door.ctx && window.partyWall.door.ctx.state), { timeout: 5000 }).toBe('running');
+  await expect.poll(() => game(page, () => window.partyWall.game.label), { timeout: 5000 }).toBe('NEXT DOOR');
+  await expect.poll(() => game(page, () => Array.from(window.partyWall.game.show).reduce((a, b) => a + b, 0)), { timeout: 5000 }).toBeGreaterThan(0);
+  void browserName;
+  expect(errors).toEqual([]);
+});
+
 test('the wall really filters what is heard', async ({ page }) => {
   await open(page);
   await start(page);

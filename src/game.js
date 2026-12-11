@@ -148,13 +148,14 @@ export class Game {
     this.LOSE_Y = this.PAD_Y + 14; // a ball past here is gone
     this.SET_Y = this.PAD_Y + PAD_BAND;
     const setH = H - this.SET_Y;
-    // the set: an edge, the grille, the dial's glass, and the grip under the thumb
-    this.GRILLE_Y = this.SET_Y + 1;
-    const fixed = 1 + 3 + GLASS_H + 3;
+    // the set: an edge, the dial's glass at the top, out of the thumb's way, then the grille and the grip under the
+    // thumb. Everything below the glass steers the paddle.
+    this.GLASS_Y = this.SET_Y + 3;
+    this.GRILLE_Y = this.GLASS_Y + GLASS_H + 3;
+    const fixed = 3 + GLASS_H + 3;
     const grip = Math.min(48 + bottom, Math.max(3 + bottom, setH - fixed - 8)); // none to speak of on a short screen
     this.GRILLE_H = Math.max(8, setH - fixed - grip);
-    this.GLASS_Y = this.GRILLE_Y + this.GRILLE_H + 3;
-    this.GRIP_Y = this.GLASS_Y + GLASS_H + 3;
+    this.GRIP_Y = this.GRILLE_Y + this.GRILLE_H;
     this.MENU_Y = this.WALL_END + Math.floor((this.TRAVEL - (MENU_GAP * (M_ROWS - 1) + 14)) / 2);
     if (oldPad !== undefined && this.ballY !== undefined) this.ballY = Math.min(this.ballY + (this.PAD_Y - oldPad), this.PAD_Y - BALL_R - 1);
   }

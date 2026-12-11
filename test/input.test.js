@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 globalThis.window = new EventTarget();
 const { Input, HOLD_MS, gain } = await import('../src/input.js');
 
-let target, input, firsts, now = 0;
+let target, input, firsts, gestures = 0, now = 0;
 const realNow = performance.now.bind(performance);
 performance.now = () => now;
 function ev(type, props) {
@@ -22,7 +22,8 @@ beforeEach(() => {
   firsts = 0;
   // 2 css pixels to a game pixel; the game's window starts at css (0, 0); the dial's glass is game y 400 to 444
   input = new Input(target, { toGame: (x, y) => ({ x: x / 2, y: y / 2 }), scale: () => 2,
-    zoneAt: (y) => (y >= 400 && y < 444 ? 'dial' : 'play'), onFirst: () => firsts++ });
+    zoneAt: (y) => (y >= 400 && y < 444 ? 'dial' : 'play'), onFirst: () => firsts++, onGesture: () => gestures++ });
+  gestures = 0;
 });
 
 test('the first touch wakes the sound, once', () => {
@@ -157,4 +158,16 @@ test('a slow finger moves the paddle exactly as far; a quick swipe carries it fu
   down(100, 300); now += 10; move(150, 300);
   assert.equal(input.take(16).dx, 25);
   up(150, 300);
+});
+
+test('sound is asked for again at every finger lift and key, not just the first touch down', () => {
+  down(100, 300);
+  assert.equal(firsts, 1);
+  assert.equal(gestures, 0, 'a touch going down does not count');
+  up(100, 300);
+  assert.equal(gestures, 1, 'the finger lifting does');
+  down(100, 300); up(100, 300);
+  assert.equal(gestures, 2);
+  key(' ');
+  assert.ok(gestures >= 3, 'and a key');
 });

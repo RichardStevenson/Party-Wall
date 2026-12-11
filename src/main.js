@@ -115,11 +115,12 @@ const input = new Input(canvas, {
   scale: () => scale,
   zoneAt: (y) => (game.onGlass(y) ? 'dial' : 'play'),
   onFirst: () => {
-    // the first touch lets the page make sound; next door's radio comes on
+    // the first touch: next door's radio comes on (the sound itself is allowed as the finger lifts: see kick)
     door.unlock();
     tuneTo(firstStation());
     wake();
   },
+  onGesture: () => door.kick(),
 });
 
 let lock = null;
