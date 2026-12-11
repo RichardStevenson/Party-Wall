@@ -91,7 +91,7 @@ test('the wall really filters what is heard', async ({ page }) => {
   expect(open_ - shut).toBeGreaterThan(12);
 });
 
-test('a drag in the room or on the grip moves the paddle and leaves the station alone; holding opens the menu', async ({ page }) => {
+test('a drag in the room or on the grip moves the paddle and leaves the station alone; holding opens the menu, but not mid-rally', async ({ page }) => {
   await open(page);
   await start(page);
   for (const gy of [await game(page, () => window.partyWall.game.WALL_END + 60), await game(page, () => window.partyWall.game.GRIP_Y + 12)]) {
@@ -105,10 +105,12 @@ test('a drag in the room or on the grip moves the paddle and leaves the station 
     expect(await game(page, () => window.partyWall.game.label)).toBe('NEXT DOOR');
   }
   const a = await center(page, 100, await game(page, () => window.partyWall.game.WALL_END + 60));
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.waitForTimeout(700);
-  await page.mouse.up();
+  const hold = async () => { await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up(); };
+  await game(page, () => { const g = window.partyWall.game; g.launch(); g.ballY = g.WALL_END + 40; g.ballVy = -10; g.ballVx = 0; });
+  await hold(); // a thumb resting while the ball is away
+  expect(await game(page, () => window.partyWall.game.menuOn)).toBe(false);
+  await game(page, () => { const g = window.partyWall.game; g.state = 1; }); // no ball in flight
+  await hold();
   expect(await game(page, () => window.partyWall.game.menuOn)).toBe(true);
 });
 

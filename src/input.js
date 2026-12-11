@@ -40,7 +40,7 @@ export class Input {
   }
 
   reset() {
-    this.p = { dx: 0, dial: 0, wheel: 0, held: null, lift: null, rows: 0, select: false, skip: 0, home: false, tap: null };
+    this.p = { dx: 0, dial: 0, wheel: 0, held: null, lift: null, rows: 0, select: false, skip: 0, home: false, hold: false, tap: null };
   }
 
   gesture() {
@@ -65,7 +65,7 @@ export class Input {
       touch: e.pointerType === 'touch' });
     if (t.zone !== 'dial')
       t.timer = setTimeout(() => {
-        if (this.touch === t && t.far <= SLOP) { t.held = true; this.p.home = true; }
+        if (this.touch === t && t.far <= SLOP) { t.held = true; this.p.hold = true; } // the game decides if it is the menu
       }, HOLD_MS);
   }
 

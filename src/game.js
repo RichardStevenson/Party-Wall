@@ -555,7 +555,7 @@ export class Game {
   }
 
   // ---- a step of the game: ms since the last, and the player's input ----
-  // input: { dx: paddle pixels, rows: menu steps, select, skip: +1/-1, home, tap: {x, y},
+  // input: { dx: paddle pixels, rows: menu steps, select, skip: +1/-1, home (a key), hold (a finger held still), tap,
   //          dial: tape pixels dragged on the glass, held: 'dial' | 'play' | null, lift: { zone, vx }, wheel }
   step(ms, inp = {}) {
     ms = Math.max(0, Math.min(120, ms));
@@ -582,7 +582,7 @@ export class Game {
     this.menuMs += ms;
     if (this.menuOn && this.menuMs > 30000 && !set.waits) this.menuOn = false;
 
-    const touched = !this.robotOnly && (inp.dx || inp.rows || inp.select || inp.skip || inp.home || inp.tap ||
+    const touched = !this.robotOnly && (inp.dx || inp.rows || inp.select || inp.skip || inp.home || inp.hold || inp.tap ||
       inp.dial || inp.held || inp.wheel);
     if (touched) { this.idleMs = 0; this.robot = false; this.menuMs = 0; this.touched = true; }
     // the dial: dragged on its glass, tapped either side of the needle, or (with the wall down) dragged anywhere
@@ -598,7 +598,8 @@ export class Game {
     });
     if (!this.robotOnly) {
       let select = !!inp.select || (!!tap && !this.menuOn);
-      if (!this.menuOn && inp.home) { this.openMenu(); select = false; }
+      // a finger held still opens the menu only with no ball in flight: mid-rally a thumb rests while the ball is away
+      if (!this.menuOn && (inp.home || (inp.hold && this.state !== PLAY))) { this.openMenu(); select = false; }
       else if (this.menuOn) { this.menuInput({ ...inp, tap }); select = false; }
       else if (this.state === THROUGH) {
         if (select) this.newWall(); // the wall is down: this is a radio, and a tap puts a wall back

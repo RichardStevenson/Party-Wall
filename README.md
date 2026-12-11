@@ -32,7 +32,7 @@ those too.
 | drag the dial | the tape slides under the needle; let go and it settles on a station |
 | tap the dial | a station left or right |
 | tap | serve; with the wall down, build it again |
-| hold | the menu |
+| hold, with no ball in flight | the menu |
 | with the wall down | a drag anywhere turns the dial |
 | keys | arrows, space, `[` `]`, escape; a mouse wheel turns the dial |
 

@@ -89,7 +89,7 @@ test('a tap on the glass is a tap where it fell; the game steps the dial', () =>
 test('holding still on the dial is holding the tape, not the menu', async () => {
   down(200, 840);
   await new Promise((r) => setTimeout(r, HOLD_MS + 60));
-  assert.equal(input.take(16).home, false);
+  assert.equal(input.take(16).hold, false);
   up(200, 840);
 });
 
@@ -98,19 +98,20 @@ test('a mouse wheel turns the dial', () => {
   assert.equal(input.take(16).wheel, 10);
 });
 
-test('holding still opens the menu, and is not a tap', async () => {
+test('holding still is a hold (the game decides if it opens the menu), and is not a tap', async () => {
   performance.now = realNow;
   down(200, 400);
   await new Promise((r) => setTimeout(r, HOLD_MS + 60));
   up(200, 400);
   const p = input.take(16);
-  assert.equal(p.home, true);
+  assert.equal(p.hold, true);
+  assert.equal(p.home, false, 'only a key is always the menu');
   assert.equal(p.tap, null);
   // moving while held is a drag, not a hold
   down(200, 400); move(260, 400);
   await new Promise((r) => setTimeout(r, HOLD_MS + 60));
   up(260, 400);
-  assert.equal(input.take(16).home, false);
+  assert.equal(input.take(16).hold, false);
   performance.now = () => now;
 });
 

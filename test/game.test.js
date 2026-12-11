@@ -442,3 +442,18 @@ test('five minutes of self-play with the machine next door', () => {
   assert.ok(s.missed < s.paddle / 5, `and rarely misses: ${s.missed} of ${s.paddle}`);
   console.log(`  five minutes: ${s.broken} broken (${s.pierced} straight through), ${s.loosened} loosened, ${s.paddle} returns, ${s.missed} lost, ${clears} walls cleared, ${s.regrown} regrown`);
 });
+
+test('a finger held still opens the menu only with no ball in flight; a key opens it any time', () => {
+  const g = built();
+  g.robot = false;
+  g.launch();
+  assert.equal(g.state, PLAY);
+  g.step(16, { hold: true });
+  assert.equal(g.menuOn, false, 'mid-rally a thumb rests: no menu');
+  g.step(16, { home: true });
+  assert.equal(g.menuOn, true, 'escape still works');
+  g.menuOn = false;
+  g.state = SERVE;
+  g.step(16, { hold: true });
+  assert.equal(g.menuOn, true, 'waiting to serve: a hold is the menu');
+});
