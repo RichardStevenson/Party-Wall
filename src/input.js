@@ -1,4 +1,5 @@
-// Fingers, mouse and keys, turned into what the game understands.
+// Fingers, mouse and keys, turned into what the game understands. A finger steering the paddle is sped up when it
+// moves quickly (see gain).
 //
 // Where a touch lands decides what it is for, until it lifts: on the dial's glass it drags the tape; anywhere
 // else it steers the paddle (which follows the drag, not the finger). A short still touch is a tap, where it fell;
@@ -9,6 +10,11 @@ export const HOLD_MS = 550;
 const SLOP = 9; // css pixels a touch may wander and still be a tap
 const TAP_MS = 320;
 const KEY_SPEED = 260; // logical pixels a second with an arrow held
+// A quick swipe carries the paddle further than the finger went (up to 1.8 times), a slow one exactly as far: the
+// thumb can stay in the middle of the glass, away from the edges where a phone takes a swipe as 'back'.
+export function gain(speed) {
+  return 1 + 0.8 * Math.max(0, Math.min(1, (speed - 150) / 450));
+}
 
 export class Input {
   // toGame(clientX, clientY) -> { x, y } in the game's own pixels; scale() -> css pixels per game pixel;
@@ -48,7 +54,8 @@ export class Input {
     this.wake(e);
     const at = this.toGame(e.clientX, e.clientY);
     const t = (this.touch = { id: e.pointerId, zone: this.zoneAt(at.y), x0: e.clientX, y0: e.clientY, x: e.clientX,
-      t0: performance.now(), far: 0, held: false, timer: 0, track: [[performance.now(), 0]], gx: 0 });
+      t0: performance.now(), far: 0, held: false, timer: 0, track: [[performance.now(), 0]], gx: 0, last: performance.now(),
+      touch: e.pointerType === 'touch' });
     if (t.zone !== 'dial')
       t.timer = setTimeout(() => {
         if (this.touch === t && t.far <= SLOP) { t.held = true; this.p.home = true; }
@@ -60,8 +67,10 @@ export class Input {
     if (!t || t.id !== e.pointerId) return;
     e.preventDefault();
     const d = (e.clientX - t.x) / this.scale();
+    const now0 = performance.now(), dt = Math.max(1, now0 - t.last);
+    t.last = now0;
     if (t.zone === 'dial') this.p.dial += d;
-    else this.p.dx += d;
+    else this.p.dx += t.touch ? d * gain((Math.abs(d) * 1000) / dt) : d;
     t.gx += d;
     t.x = e.clientX;
     t.far = Math.max(t.far, Math.hypot(e.clientX - t.x0, e.clientY - t.y0));

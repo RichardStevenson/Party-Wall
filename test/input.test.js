@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 // a window and a canvas, as far as the input needs them
 globalThis.window = new EventTarget();
-const { Input, HOLD_MS } = await import('../src/input.js');
+const { Input, HOLD_MS, gain } = await import('../src/input.js');
 
 let target, input, firsts, now = 0;
 const realNow = performance.now.bind(performance);
@@ -139,4 +139,22 @@ test('keys: arrows held move the paddle by time; the rest are presses', () => {
   const p = input.take(16);
   assert.deepEqual([p.dx, p.select, p.skip, p.home], [0, false, 0, false], 'others pass by');
   window.dispatchEvent(new Event('blur'));
+});
+
+test('a slow finger moves the paddle exactly as far; a quick swipe carries it further, so the thumb keeps off the edges', () => {
+  assert.equal(gain(0), 1);
+  assert.equal(gain(150), 1);
+  assert.ok(gain(400) > 1.3 && gain(400) < 1.8);
+  assert.equal(gain(5000), 1.8);
+  const ev2 = (type, x) => Object.assign(new Event(type, { cancelable: true }), { pointerId: 1, pointerType: 'touch', clientX: x, clientY: 300 });
+  target.dispatchEvent(ev2('pointerdown', 100));
+  now += 100; target.dispatchEvent(ev2('pointermove', 110));
+  assert.equal(input.take(16).dx, 5, 'slow: one to one');
+  now += 10; target.dispatchEvent(ev2('pointermove', 150));
+  assert.equal(input.take(16).dx, 20 * 1.8, 'quick: further');
+  target.dispatchEvent(ev2('pointerup', 150));
+  // a mouse is never sped up
+  down(100, 300); now += 10; move(150, 300);
+  assert.equal(input.take(16).dx, 25);
+  up(150, 300);
 });
