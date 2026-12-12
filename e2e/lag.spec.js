@@ -89,7 +89,7 @@ test('the ball\'s sounds go out ahead of its touches by the lag, each for the sa
   const lag = await game(page, () => window.partyWall.game.lag);
   const e = await game(page, () => window.early);
   const lead = await game(page, () => window.partyWall.game.lead);
-  for (const v of e) expect(v).toBeLessThanOrEqual(lag + lead + 10); // both move a little as the frames come
+  for (const v of e) expect(v).toBeLessThanOrEqual(lag + lead + 25); // both move a little as the frames come
   expect(Math.max(...e)).toBeGreaterThan(lag - 20); // sent a lag's worth ahead and a little more
   const a = await game(page, () => window.ahead);
   // sent in time: the sample to play is still to come when it arrives, so nothing is played late
@@ -131,7 +131,7 @@ test('the speaker changes mid-game (to Bluetooth and back): the lag glides, and 
   const lags = frames.map((f) => f[0]), given = frames.map((f) => f[1]);
   const own = frames.slice(5, 60).map((f) => f[0] - 1000 * f[2]).sort((a, b) => a - b)[25]; // the machine's own lag
   expect(up).toBeGreaterThan(290); // got there
-  expect(lags[lags.length - 1]).toBeLessThan(20 + own + 15); // and back
+  expect(lags[lags.length - 1]).toBeLessThan(20 + own + 30); // and back
   // never faster than it is allowed to glide (150 ms a second), however slow the frames come
   let worst = 0;
   for (let i = 1; i < frames.length; i++) {

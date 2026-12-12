@@ -272,7 +272,7 @@ function timing(now, ms) {
   else lagNow = follow.step(seen, ms / 1000, set.ms);
   extra = lagNow - seen;
   knockExtra = set.auto ? set.ms : set.ms - seen;
-  game.setLag(lagMs(), 2 * shown.ms);
+  game.setLag(lagMs(), 2 * shown.ms + 10); // enough to send each knock before its sample is made
 }
 
 function frame(now) {

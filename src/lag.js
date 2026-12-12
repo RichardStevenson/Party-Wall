@@ -85,7 +85,7 @@ export class AudioClock {
       if (raw + d > -5 && raw + d < 1500) keep(this.stamps, { raw, ctx: ts.contextTime, perf: ts.performanceTime, at: nowMs });
     }
     while (this.stamps.length && nowMs - this.stamps[0].at > 600) this.stamps.shift(); // only the last moments count
-    keep(this.worked, latencyMs - this.drift); // on the same footing as `lag`: the latency figure back again
+    keep(this.worked, latencyMs); // the latency figure, its middle taken against where the audio is made now
     // The browser's word is taken when it holds still and keeps time. A true clock's figure moves by a millisecond or
     // two over a quarter of a second (a stray frame aside), and its moments pass as fast as the samples; one browser's
     // runs at twice the speed of time, and some stand still before the sound has really begun.
@@ -95,7 +95,7 @@ export class AudioClock {
     const span = agree.length ? end.ctx - first.ctx : 0;
     this.measured = s.length >= 5 && agree.length >= (2 * s.length) / 3 &&
       span > 0.1 && Math.abs((end.perf - first.perf) / (span * 1000) - 1) < 0.05;
-    this.off = this.measured ? m : mid(this.worked);
+    this.off = this.measured ? m : mid(this.worked) - this.drift;
     return this.off;
   }
 
