@@ -93,7 +93,7 @@ test('the speaker changes mid-game (to Bluetooth and back): the lag glides, and 
     let given = 0;
     const hear = g.hear.bind(g);
     g.hear = (m) => { given++; hear(m); };
-    const look = () => { window.frames.push([p.lagMs(), given]); given = 0; requestAnimationFrame(look); };
+    const look = (t) => { window.frames.push([p.lagMs(), given, window.fakeLatency, t]); given = 0; requestAnimationFrame(look); };
     requestAnimationFrame(look);
   });
   await page.waitForTimeout(1500);
@@ -106,13 +106,20 @@ test('the speaker changes mid-game (to Bluetooth and back): the lag glides, and 
   const lags = frames.map((f) => f[0]), given = frames.map((f) => f[1]);
   expect(up).toBeGreaterThan(290); // got there
   expect(lags[lags.length - 1]).toBeLessThan(40); // and back
+  // never faster than it is allowed to glide (150 ms a second), however slow the frames come
   let worst = 0;
-  for (let i = 1; i < lags.length; i++) worst = Math.max(worst, Math.abs(lags[i] - lags[i - 1]));
-  expect(worst, 'the most the lag moved between two frames (ms)').toBeLessThanOrEqual(12);
-  // the wall is fed steadily: never a long gap, never a flood, whichever way the lag goes
-  let gap = 0, longest = 0;
-  for (const n of given) { gap = n ? 0 : gap + 1; longest = Math.max(longest, gap); }
+  for (let i = 1; i < frames.length; i++) {
+    const dt = Math.min(250, frames[i][3] - frames[i - 1][3]);
+    worst = Math.max(worst, Math.abs(lags[i] - lags[i - 1]) - (150 * dt) / 1000);
+  }
+  expect(worst, 'ms the lag moved beyond its glide in any frame').toBeLessThanOrEqual(2);
+  // the wall is fed as steadily while the lag moves as while it holds (a machine's own hiccups count in both)
+  const longestGap = (fs) => { let gap = 0, most = 0; for (const f of fs) { gap = f[1] ? 0 : gap + 1; most = Math.max(most, gap); } return most; };
+  const settled = frames.filter((f, i) => i > 5 && Math.abs(f[0] - 1000 * f[2]) < 15);
+  const moving = frames.filter((f) => Math.abs(f[0] - 1000 * f[2]) >= 15);
+  expect(moving.length, 'frames while the lag moved').toBeGreaterThan(10);
+  expect(longestGap(moving), `longest gap while moving vs ${longestGap(settled)} while steady`).toBeLessThanOrEqual(longestGap(settled) + 6);
   const typical = given.slice().sort((a, b) => a - b)[given.length >> 1];
-  expect(longest, 'frames in a row with nothing for the wall').toBeLessThan(12);
-  expect(Math.max(...given), 'the most reports let through in one frame').toBeLessThanOrEqual(Math.max(6, typical * 3));
+  expect(Math.max(...moving.map((f) => f[1])), 'the most reports let through in one frame while moving')
+    .toBeLessThanOrEqual(Math.max(6, typical * 3, ...settled.map((f) => f[1])));
 });

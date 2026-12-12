@@ -95,7 +95,15 @@ async function storm(page, seconds, seed) {
   await expect.poll(() => game(page, () => {
     const d = window.partyWall.door, g = window.partyWall.game;
     return d.index >= 0 && g.stations[d.index].name === 'GOOD' && d.playing && g.label === 'GOOD' && g.sound === 'on';
-  }), { timeout: 20000 }).toBe(true);
+  }), { timeout: 20000, message: 'settled on GOOD' }).toBe(true).catch(async (e) => {
+    const why = await game(page, () => {
+      const d = window.partyWall.door, g = window.partyWall.game;
+      return JSON.stringify({ index: d.index, station: d.station && d.station.name, playing: d.playing, pending: d.pending, want: d.want,
+        blocked: d.blocked, asleep: d.asleep, ctx: d.ctx.state, label: g.label, sound: g.sound, now: g.now, target: g.target, asked: g.asked,
+        held: g.dialHeld, needle: Math.round(g.needle), ok: g.stations.map((st) => +st.ok).join(''), vis: document.visibilityState, menu: g.menuOn });
+    });
+    throw new Error(`${e.message}\n${why}`);
+  });
   // the game is still running
   const t0 = await game(page, () => window.partyWall.game.stats.paddle + window.partyWall.game.stateMs);
   await page.waitForTimeout(1000);
