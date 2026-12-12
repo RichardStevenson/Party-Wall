@@ -658,6 +658,7 @@ export class Game {
       } else if (this.state === PLAY || this.state === THROUGH) {
         aim = (this.ballX + W / 2) / 2;
       }
+      aim = Math.max(PAD_W / 2, Math.min(W - PAD_W / 2, aim)); // a ball near a side wall: as far as the paddle goes
       this.padX += aim > this.padX + stepPx ? stepPx : aim < this.padX - stepPx ? -stepPx : aim - this.padX;
       this.padWant = this.padX;
       // nobody at the wheel: next door retunes by itself when the programme stops breaking the wall
