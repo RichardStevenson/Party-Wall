@@ -270,3 +270,26 @@ test('stopped in sight: TAP in the air, in the menu amber and nothing else new',
   for (let y = 0; y < g.WALL_Y; y++) for (let x = 0; x < W; x++) hot += at(r, g, x, y) === INK.menuHot;
   assert.ok(hot > 40, `TAP: ${hot}`);
 });
+
+test('PRIVACY is a plate centred in the paddle\'s band, alone there, with the menu up; gone in play', () => {
+  for (const h of [300, 351, 430, 533]) {
+    const g = new Game({ height: h, seed: 21 });
+    assert.ok(g.menuOn);
+    const r = new Renderer(240, h, g);
+    r.draw(g);
+    let left = W, right = -1, others = 0;
+    for (let y = g.PAD_Y; y < g.PAD_Y + 16; y++)
+      for (let x = 0; x < W; x++) {
+        const v = at(r, g, x, y);
+        if (v === INK.legend) { left = Math.min(left, x); right = Math.max(right, x); } else if (v !== at(r, g, 0, y) && v !== at(r, g, W - 1, y)) others++;
+      }
+    assert.ok(right > left, `drawn at ${h}`);
+    assert.equal(left + right, W - 1, `centred at ${h}: ${left} to ${right}`);
+    assert.equal(others, 0, `nothing else in the band at ${h}`);
+    g.menuOn = false;
+    r.draw(g);
+    let still = 0;
+    for (let y = g.PAD_Y + 4; y < g.PAD_Y + 11; y++) for (let x = 99; x < 140; x++) still += at(r, g, x, y) === INK.legend;
+    assert.equal(still, 0, 'gone in play');
+  }
+});

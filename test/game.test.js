@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, W, COLS, ROWS, EMPTY, BRICK, CRACKED, STATIC, BUILD, SERVE, PLAY, THROUGH, M_PLAY, M_STAYS,
-  M_BALL, M_MISS, M_ALONE, M_AWAY, M_LAG, M_COUNT, LAGS, M_ROWS, MENU_LINE, MENU_GAP, BALL_R, PAD_W, NEEDLE_X, PITCH, GLASS_H, H_MIN, H_MAX,
+  M_BALL, M_MISS, M_ALONE, M_AWAY, M_LAG, LAGS, M_ROWS, MENU_LINE, MENU_GAP, BALL_R, PAD_W, NEEDLE_X, PITCH, GLASS_H, H_MIN, H_MAX,
   tapeLayout, hissAt, whistleAt } from '../src/game.js';
 import { stationList } from '../src/stations.js';
 import { WallFilter } from '../src/dsp.js';
@@ -509,29 +509,20 @@ test('the line in the air: on the first screen, gone with the first brick or aft
   assert.equal(h.hinting, false);
 });
 
-test('the way to what is counted: on the grip with the menu and on the first screen, and a tap on it opens the page', () => {
-  for (const h of [300, 340, 400, 489, 560]) {
+test('PRIVACY: a plate in the paddle\'s band with the menu open, on every screen; a tap on it opens the page', () => {
+  for (const h of [300, 351, 430, 489, 533, 560]) {
     const g = new Game({ height: h });
-    assert.ok(g.LINK_Y === null || (g.LINK_Y >= g.GRIP_Y && g.LINK_Y + 7 <= g.H - g.insetBottom), `on the grip at ${h}`);
-    let seen = false;
-    for (let t = 0; t < 9000 && !seen; t += 100) { g.step(100, {}); seen = g.linkY() !== null; }
-    assert.ok(seen || g.LINK_Y === null, `shown at ${h}`);
-    if (!seen) continue;
+    assert.ok(g.menuOn, 'the first screen is the menu');
+    const y = g.linkY();
+    assert.equal(y, g.PAD_Y + 4, `in the band at ${h}`);
+    assert.equal(g.menuRowAt(120, g.PAD_Y), -1, `below the menu's own taps at ${h}`);
     g.takeEffects();
-    g.step(16, { tap: { x: 120, y: g.linkY() + 3 } });
+    g.step(16, { tap: { x: 40, y: y + 3 } }); // beside it: not it
+    assert.ok(!g.takeEffects().some((e) => e.type === 'privacy'));
+    g.step(16, { tap: { x: 120, y: y + 3 } });
     assert.ok(g.takeEffects().some((e) => e.type === 'privacy'), `opens the page at ${h}`);
     assert.ok(g.menuOn, 'and nothing else happens');
+    g.menuOn = false;
+    assert.equal(g.linkY(), null, 'gone in play');
   }
-});
-
-test('VISITS: tapped, it stops counting; a browser that asks not to be tracked is never counted, whatever is tapped', () => {
-  const g = new Game({});
-  assert.equal(g.settings.counted, true);
-  g.menuSelect(M_COUNT);
-  assert.equal(g.settings.counted, false);
-  g.menuSelect(M_COUNT);
-  assert.equal(g.settings.counted, true);
-  g.notTracked = true;
-  g.menuSelect(M_COUNT);
-  assert.equal(g.settings.counted, true, 'the browser\'s no stands; the row says NOT COUNTED');
 });

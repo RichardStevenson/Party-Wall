@@ -90,9 +90,12 @@ and AUTO-30MS take the browser's word and correct it; the menu can also set the 
 ## What is counted
 
 Visits are counted with Cloudflare Web Analytics, which sets no cookie and keeps nothing on the phone
-(`src/count.js`). A line on the grip, on the first screen and with the menu, leads to `privacy.html`, which says
-what is sent and to whom. VISITS in the menu stops it, and a browser that asks sites not to track it (Global
-Privacy Control, Do Not Track) is never counted. Test browsers and copies off the real site are not counted either.
+(`src/count.js`). PRIVACY, a small plate centred in the paddle's empty band while the menu is open, leads to `privacy.html`, which says what is
+sent and to whom and has the switch: COUNTING THIS BROWSER ON or OFF, kept with the game's settings. A browser that
+asks sites not to track it (Global Privacy Control, Do Not Track) is not counted unless its owner says so there.
+Test browsers and copies off the real site are never counted. The figures are in the Cloudflare dashboard, under
+Analytics & Logs, Web Analytics, richardstevenson.github.io. `e2e/privacy.spec.js` tests all of it, Cloudflare's own
+counter included (where it can be reached).
 
 ## Licence
 

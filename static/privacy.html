@@ -19,12 +19,18 @@
   .back { display: inline-block; margin-top: 2em; letter-spacing: .2em; text-decoration: none; }
   .back:hover, .back:focus { text-decoration: underline; }
   .quiet { color: #96806a; font-size: .85em; }
+  .switch { color: #fff4d6; letter-spacing: .12em; margin: 1.4em 0 1.6em; }
+  .switch button { font: inherit; letter-spacing: .2em; color: #ffaa3c; background: none; border: 1px solid #5c4e3e;
+                   padding: .35em .8em; margin-left: .6em; cursor: pointer; }
+  .switch button:hover, .switch button:focus { border-color: #ffaa3c; outline: none; }
 </style>
 </head>
 <body>
 <h1>WHAT IS COUNTED</h1>
 
 <p>This page counts its visits. It does not know who you are.</p>
+
+<p class="switch" id="switch">COUNTING THIS BROWSER: <span id="state">ON</span><button id="flip" type="button">STOP</button></p>
 
 <p>When the game loads, a small script from Cloudflare Web Analytics tells Cloudflare the page's address, the page
 you came from, your browser and the size of your screen, and how long the page took to load. From that we see
@@ -36,12 +42,9 @@ to count or follow you. Cloudflare keeps the counts as figures for the site as a
 
 <h2>TO STOP IT</h2>
 
-<p>Hold a finger on the wall to open the menu, and set VISITS to NOT COUNTED. Nothing more is sent from that
-moment, and nothing on your later visits. It costs nothing, the game plays the same, and you can change your mind
-the same way.</p>
-
-<p>If your browser asks sites not to track it (Global Privacy Control, or Do Not Track), nothing is sent at all,
-and the menu says so.</p>
+<p>Press STOP above. Nothing more is sent from that moment, on this visit or any later one, until you press START
+AGAIN. It costs nothing, and the game plays the same. If your browser asks sites not to track it (Global Privacy
+Control, or Do Not Track), nothing is sent unless you say otherwise here.</p>
 
 <h2>THE STATIONS</h2>
 
@@ -59,7 +62,8 @@ clear this site's data in your browser, which removes them. The counting keeps n
 
 <p>Cloudflare does this on the game's behalf, under a data processing agreement, and may not use it for anything
 of its own. It works from data centres in Europe and the United States, with the safeguards UK law asks
-for when information leaves the country. What the game is shown is totals only: how many visits, to which page, from
+for when information leaves the country. Cloudflare keeps each visit's own record for 7 days, then only totals. What the
+game is shown is totals only: how many visits, to which page, from
 which country (worked out from your address), on which kinds of browser and screen, and
 how quickly the page loaded.</p>
 
@@ -77,5 +81,29 @@ them, and it is done in the way that intrudes least. Cloudflare's own notice:
 <p class="quiet">Last changed 12 December 2026.</p>
 
 <a class="back" href="./">&lt; BACK TO THE WALL</a>
+
+<script>
+  // The switch: kept with the game's settings (localStorage 'party-wall', settings.counted). Unset, the browser
+  // decides: off if it asks sites not to track it. See src/count.js, which reads the same.
+  (function () {
+    var KEY = 'party-wall', state = document.getElementById('state'), flip = document.getElementById('flip');
+    var nav = navigator, asked = nav.globalPrivacyControl === true || nav.doNotTrack === '1' || nav.doNotTrack === 'yes';
+    function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+    function on() { var c = (load().settings || {}).counted; return c === true || (c !== false && !asked); }
+    function show() {
+      var yes = on(), c = (load().settings || {}).counted;
+      state.textContent = yes ? 'ON' : c === false ? 'OFF' : 'OFF. YOUR BROWSER ASKED';
+      flip.textContent = yes ? 'STOP' : c === false ? 'START AGAIN' : 'COUNT ANYWAY';
+    }
+    flip.addEventListener('click', function () {
+      var all = load(), settings = all.settings || {};
+      settings.counted = !on();
+      all.settings = settings;
+      try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { flip.textContent = 'CANNOT SAVE HERE'; return; }
+      show();
+    });
+    show();
+  })();
+</script>
 </body>
 </html>

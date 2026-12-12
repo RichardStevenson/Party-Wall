@@ -14,6 +14,8 @@ test('a visit is counted only with a token, on the real site, and where no one h
   assert.equal(mayCount({ counted: false }, phone, site), false, 'the menu says no');
   assert.equal(mayCount({}, { globalPrivacyControl: true }, site), false, 'the browser says no');
   assert.equal(mayCount({}, { doNotTrack: '1' }, site), false);
+  assert.equal(mayCount({ counted: true }, { globalPrivacyControl: true }, site), true, 'unless the player says yes on the page');
+  assert.equal(mayCount({ counted: false }, phone, site), false);
   assert.equal(mayCount({}, { webdriver: true }, site), false, 'a test machine');
   assert.equal(mayCount({}, phone, { protocol: 'http:' }), false, 'not the real site');
 });

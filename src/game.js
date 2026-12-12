@@ -22,8 +22,8 @@ export const BALL_R = 3;
 export const PAD_W = 40;
 export const EMPTY = 0, BRICK = 1, CRACKED = 2, STATIC = 3;
 export const BUILD = 0, SERVE = 1, PLAY = 2, THROUGH = 3;
-export const M_PLAY = 0, M_STAYS = 1, M_BALL = 2, M_MISS = 3, M_ALONE = 4, M_AWAY = 5, M_LAG = 6, M_COUNT = 7, M_ROWS = 8;
-export const MENU_LINE = [0, 1, 2, 3, 4, 5, 6, 7];
+export const M_PLAY = 0, M_STAYS = 1, M_BALL = 2, M_MISS = 3, M_ALONE = 4, M_AWAY = 5, M_LAG = 6, M_ROWS = 7;
+export const MENU_LINE = [0, 1, 2, 3, 4, 5, 6];
 // how late the sound reaches the ears: 'auto' (as the browser reports it) or a number of ms
 // AUTO takes the browser's word; AUTO+30 and so on take its word and add to it (a headset that says less than it
 // does: Bluetooth delay reports are often a guess); the numbers ignore the browser altogether
@@ -34,7 +34,7 @@ export function lagSetting(v) {
   const m = /^auto([+-]\d+)?$/.exec(v || 'auto');
   return m ? { auto: true, ms: m[1] ? Number(m[1]) : 0 } : { auto: true, ms: 0 };
 }
-export const MENU_GAP = 18; // eight rows in the room's 150 px (16 in the short room's 132: see this.MENU_GAP)
+export const MENU_GAP = 19;
 
 // the room between the wall and the paddle: the same on every screen, so the ball takes the same time
 export const TRAVEL = 150, TRAVEL_SHORT = 132;
@@ -92,7 +92,7 @@ export function whistleAt(d) {
 }
 
 // away: with the page out of sight, next door goes quiet (false) or plays on (true)
-export const DEFAULT_SETTINGS = { wanders: false, ball: 1, miss: 1, waits: false, away: false, lag: 'auto', counted: true };
+export const DEFAULT_SETTINGS = { wanders: false, ball: 1, miss: 1, waits: false, away: false, lag: 'auto' };
 
 export class Game {
   // sound: 'off' before the page may make any (the set is switched off), 'on', or 'stopped' when the browser has
@@ -139,7 +139,6 @@ export class Game {
     this.dwell = 0; this.asked = -1; this.placed = false;
     this.hiss = 0; this.whistle = 0; this.nearest = -1;
     this.lag = 0; // ms between the sound being made and being heard (a Bluetooth speaker: 200 or more)
-    this.notTracked = false; // the browser asks sites not to track: visits are not counted, whatever the menu says
     this.lead = 0; // ms more to look ahead: sounds found then are held by the sound itself until their moment
     this.ahead = new Map(); // sounds already played ahead of their touch: key -> until when (clock)
     this.clock = 0;
@@ -185,27 +184,25 @@ export class Game {
     const grip = Math.min(48 + bottom, Math.max(3 + bottom, setH - fixed - 8)); // none to speak of on a short screen
     this.GRILLE_H = Math.max(8, setH - fixed - grip);
     this.GRIP_Y = this.GRILLE_Y + this.GRILLE_H;
-    // on the grip, on the first screen and with the menu: how to play, and a way to what is counted. Where there is
-    // room for one line only, the menu shows them in turn.
+    // on the grip: how to play, in the middle
     const room = H - bottom - this.GRIP_Y;
-    if (room >= 22) { this.LEGEND_Y = this.GRIP_Y + Math.max(2, Math.floor((room - 17) / 2)); this.LINK_Y = this.LEGEND_Y + 10; }
-    else if (room >= 11) this.LEGEND_Y = this.LINK_Y = this.GRIP_Y + Math.max(2, Math.floor((room - 7) / 2));
-    else this.LEGEND_Y = this.LINK_Y = null;
-    this.MENU_GAP = this.TRAVEL >= 150 ? MENU_GAP : 16;
+    this.LEGEND_Y = room >= 11 ? this.GRIP_Y + Math.max(2, Math.floor((room - 7) / 2)) : null;
+    // with the menu: PRIVACY, a small plate in the paddle's band (empty while the menu is up), on every screen
+    this.LINK_Y = this.PAD_Y + 4;
+    this.MENU_GAP = MENU_GAP;
     this.MENU_Y = this.WALL_END + Math.floor((this.TRAVEL - (this.MENU_GAP * (M_ROWS - 1) + 14)) / 2);
     if (oldPad !== undefined && this.ballY !== undefined) this.ballY = Math.min(this.ballY + (this.PAD_Y - oldPad), this.PAD_Y - BALL_R - 1);
   }
 
-  // the line to what is counted, where it is shown now (or null)
+  // PRIVACY, the plate in the paddle's band with the menu open: where it is now (or null)
   linkY() {
-    if (this.LINK_Y === null || this.robotOnly || !(this.menuOn || !this.touched)) return null;
-    if (this.LINK_Y !== this.LEGEND_Y) return this.LINK_Y;
-    return this.menuOn && this.menuMs % 8000 >= 4000 ? this.LINK_Y : null; // one line: taking turns with how to play
+    return this.robotOnly || !this.menuOn ? null : this.LINK_Y;
   }
 
-  onLink(y) {
+  // a tap on it: 80 x 18, the band and the lip below it
+  onLink(x, y) {
     const ly = this.linkY();
-    return ly !== null && Math.abs(y - (ly + 3)) <= 10;
+    return ly !== null && x >= 80 && x < 160 && y >= this.PAD_Y && y < this.PAD_Y + 18; // clear of the last row's taps
   }
 
   onGlass(y) {
@@ -677,7 +674,6 @@ export class Game {
       case M_MISS: s.miss = s.miss === 0 ? 1 : s.miss === 1 ? 3 : 0; break;
       case M_ALONE: s.waits = !s.waits; break;
       case M_AWAY: s.away = !s.away; break;
-      case M_COUNT: if (!this.notTracked) s.counted = s.counted === false; break; // the browser's no stands
       default: s.lag = LAGS[(LAGS.indexOf(s.lag) + 1) % LAGS.length]; break;
     }
     this.emit('settings', { settings: { ...s } });
@@ -739,7 +735,7 @@ export class Game {
     this.menuMs += ms;
     if (this.menuOn && this.menuMs > 30000 && !set.waits) this.menuOn = false;
 
-    if (inp.tap && this.onLink(inp.tap.y)) { this.emit('privacy', {}); inp = { ...inp, tap: null }; } // what is counted
+    if (inp.tap && this.onLink(inp.tap.x, inp.tap.y)) { this.emit('privacy', {}); inp = { ...inp, tap: null }; }
     const touched = !this.robotOnly && (inp.dx || inp.rows || inp.select || inp.skip || inp.home || inp.hold || inp.tap ||
       inp.dial || inp.held || inp.wheel);
     if (touched) { this.idleMs = 0; this.robot = false; this.menuMs = 0; this.touched = true; }

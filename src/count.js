@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Richard Stevenson
 // Counting visits: Cloudflare Web Analytics, which keeps nothing on the phone (no cookies, no storage) and follows
-// no one from visit to visit. It is loaded only where the player has not said no: not if the menu says so, not if
-// the browser asks sites not to track (Global Privacy Control, Do Not Track), and never on a test machine.
-// What is counted, and how to stop it, is on privacy.html.
+// no one from visit to visit. It is loaded only where the player has not said no. The switch is on privacy.html,
+// kept with the game's settings as `counted`: true (yes), false (no), or unset, when the browser decides: no if it
+// asks sites not to track it (Global Privacy Control, Do Not Track), else yes. Never on a test machine.
 
 export const BEACON = 'https://static.cloudflareinsights.com/beacon.min.js';
 export const TOKEN = 'eb9ff508ede549439115687d4ec6df3e'; // the site's Web Analytics token (public: it names the site, nothing more)
@@ -14,8 +14,9 @@ export function notTracked(nav = globalThis.navigator) {
 }
 
 // whether this visit may be counted
-export function mayCount({ counted = true } = {}, nav = globalThis.navigator, loc = globalThis.location) {
-  if (!TOKEN || counted === false || notTracked(nav)) return false;
+export function mayCount({ counted } = {}, nav = globalThis.navigator, loc = globalThis.location) {
+  if (!TOKEN || counted === false || (counted !== true && notTracked(nav))) return false;
+  if (globalThis.partyWallCountTest === true) return true; // a browser test of the counting itself (never sent)
   if (nav && nav.webdriver) return false; // a test, not a visit
   if (!loc || loc.protocol !== 'https:') return false; // only the real site
   return true;

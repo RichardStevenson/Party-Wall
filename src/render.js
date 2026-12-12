@@ -4,7 +4,7 @@
 // what gets through, and under the room the set: a grille, the dial and a grip. Drawn pixel by pixel into a 32-bit
 // buffer (ImageData order: R, G, B, A in memory), in sixteen-bit colour.
 import { lagSetting, W, CW, COLS, ROWS, EMPTY, CRACKED, STATIC, THROUGH, PAD_W, BALL_R, M_ROWS, M_STAYS, M_BALL, M_MISS,
-  M_ALONE, M_AWAY, M_LAG, M_COUNT, MENU_LINE, GLASS_H, NEEDLE_X, PITCH, HINT } from './game.js';
+  M_ALONE, M_AWAY, M_LAG, MENU_LINE, GLASS_H, NEEDLE_X, PITCH, HINT } from './game.js';
 import { glyph } from './font.js';
 
 // 8-bit channels squeezed through 5-6-5
@@ -126,7 +126,7 @@ export class Renderer {
   }
 
   drawMenu(g) {
-    const left = ['PLAY', 'NEXT DOOR', 'BALL', 'A MISS COSTS', 'LEFT ALONE', 'AWAY', 'SOUND LAG', 'VISITS'];
+    const left = ['PLAY', 'NEXT DOOR', 'BALL', 'A MISS COSTS', 'LEFT ALONE', 'AWAY', 'SOUND LAG'];
     const ball = ['SLOW', 'STEADY', 'QUICK'];
     const s = g.settings;
     for (let r = 0; r < M_ROWS; r++) {
@@ -134,12 +134,19 @@ export class Renderer {
       const v = r === M_STAYS ? (s.wanders ? 'WANDERS' : 'STAYS') : r === M_BALL ? ball[s.ball] :
         r === M_MISS ? String(s.miss) : r === M_ALONE ? (s.waits ? 'WAITS' : 'PLAYS') :
         r === M_AWAY ? (s.away ? 'PLAYS' : 'STOPS') :
-        r === M_LAG ? lagLabel(s.lag) :
-        r === M_COUNT ? (s.counted === false || g.notTracked ? 'NOT COUNTED' : 'COUNTED') : '';
+        r === M_LAG ? lagLabel(s.lag) : '';
       const ink = r === g.menuRow ? INK.menuOn : INK.menuOff;
       if (r === g.menuRow) this.text(2, y, '>', INK.menuOn);
       this.text(16, y, left[r], ink);
       this.text(238 - 12 * v.length, y, v, ink);
+    }
+    // PRIVACY: a small plate on the set's top lip, in the paddle's band, empty while the menu is up
+    const ly = g.linkY();
+    if (ly !== null) {
+      const x = Math.floor((W - (6 * LINK.length - 1)) / 2); // 99 to 139: the middle
+      this.text(x, ly, LINK, INK.legend, 1);
+      this.rect(x - 14, ly + 3, 10, 1, INK.legend);
+      this.rect(x + 6 * LINK.length - 1 + 5, ly + 3, 10, 1, INK.legend);
     }
   }
 
@@ -173,10 +180,11 @@ export class Renderer {
       const ink = y === g.GRIP_Y ? INK.ribDark : (y - g.GRIP_Y) % 4 === 0 ? INK.rib : INK.ribDark;
       for (let x = 0; x < W; x++) put(x, y, ink);
     }
-    const centred = (str, y) => this.text(Math.floor((W - 6 * str.length) / 2) + 1, y, str, INK.legend, 1);
-    const link = g.linkY();
-    if ((g.menuOn || !g.touched) && g.LEGEND_Y !== null && (g.LEGEND_Y !== link || link === null)) centred('DRAG  TAP  TURN  HOLD', g.LEGEND_Y);
-    if (link !== null) centred(LINK, link);
+    if ((g.menuOn || !g.touched) && g.LEGEND_Y !== null) {
+      const legend = 'DRAG  TAP  TURN  HOLD';
+      this.text(Math.floor((W - 6 * legend.length) / 2) + 1, g.LEGEND_Y, legend, INK.legend, 1);
+    }
+
   }
 
   // the dial: a tape of stations sliding under a fixed needle, behind glass lit by one dim lamp
@@ -376,7 +384,7 @@ export class Renderer {
   }
 }
 
-export const LINK = 'WHAT IS COUNTED >';
+export const LINK = 'PRIVACY';
 
 // SOUND LAG in the menu: AUTO, AUTO+30MS, 0.2 S, NONE (nine letters at most, clear of the row's name)
 export function lagLabel(v) {

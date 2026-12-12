@@ -6,7 +6,7 @@ import { Input } from './input.js';
 import { NextDoor } from './audio.js';
 import { stationList, nextStation } from './stations.js';
 import { LagFollower, AudioClock, FrameTime } from './lag.js';
-import { count, notTracked, setCounted } from './count.js';
+import { count, setCounted } from './count.js';
 
 const KEY = 'party-wall';
 const DEAD_MS = 90000; // a station that would not play is passed over this long
@@ -293,7 +293,6 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // visits are counted, unless the player or the browser says not (see privacy.html)
-game.notTracked = notTracked();
 count(game.settings);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
