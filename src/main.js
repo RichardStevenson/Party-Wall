@@ -5,6 +5,7 @@ import { NextDoor } from './audio.js';
 import { stationList, nextStation } from './stations.js';
 
 const KEY = 'party-wall';
+const DEAD_MS = 90000; // a station that would not play is passed over this long
 function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; }
 }
@@ -47,8 +48,12 @@ const door = new NextDoor({
   onGap: () => game.gap(),
   onDry: (d) => game.setDry(d),
   onFail: (i) => {
-    // it would not come through: its mark on the dial goes dark, and the dial slides on to the next
-    game.stations[i].ok = false;
+    // it would not come through: its mark on the dial goes dark for a while, and the dial slides on to the next
+    const st = game.stations[i];
+    st.ok = false;
+    game.lost();
+    clearTimeout(st.revive);
+    st.revive = setTimeout(() => { st.ok = true; }, DEAD_MS); // stations come back: try it again later
     game.setDry(true);
     clearTimeout(failTimer);
     failTimer = setTimeout(() => {
@@ -178,7 +183,7 @@ function carryOut(effects) {
       }
       case 'dial': {
         // static until the station is really playing: a slow stream sounds like tuning, not a fault
-        const hiss = door.pending ? 1 : f.hiss;
+        const hiss = door.tuning ? 1 : f.hiss;
         door.hiss = hiss;
         const k = `${hiss.toFixed(3)} ${Math.round(f.whistle)}`;
         if (k !== lastDial && door.ready) { lastDial = k; door.send({ type: 'dial', hiss, whistle: f.whistle }); }

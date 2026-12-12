@@ -24,3 +24,7 @@ jobs:
         env:
           CI: '1'
           E2E_LIVE: '1'
+      - run: npx playwright test -g @soak --project android
+        env:
+          CI: '1'
+          E2E_SOAK: '1'

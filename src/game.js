@@ -429,6 +429,13 @@ export class Game {
     }
   }
 
+  // the station asked for would not play, and the one before it has been let go: nothing is playing now, so the
+  // dial may ask for any station again, the old one included
+  lost() {
+    this.now = -1;
+    this.asked = -1;
+  }
+
   // a break in reception (the stream stalled): a brick to static, unless a retune is under way
   gap() {
     if (this.askedMs <= 0) this.stats.staticGrown += this.crumble();

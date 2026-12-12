@@ -118,3 +118,15 @@ test('a station that would not play keeps its mark but is passed over', () => {
   g.step(16, { skip: 1 });
   assert.equal(g.target, 2);
 });
+
+test('after a station would not play, the dial can go back to the one before it, and asks for it', () => {
+  const g = new Game({ menu: false, seed: 6 });
+  g.stations = stationList();
+  g.tuned(0, g.stations[0].name);
+  g.dialTo(1); // asked for; it never plays
+  g.takeEffects();
+  g.stations[1].ok = false;
+  g.lost();
+  g.dialTo(0); // back to the first, which the door had let go of
+  assert.ok(g.takeEffects().some((e) => e.type === 'choose' && e.index === 0), 'asked for again');
+});

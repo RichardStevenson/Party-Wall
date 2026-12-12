@@ -1,5 +1,15 @@
 // Next door: the audio graph. A stream (one <audio> element, reused so a phone lets it play again without a
 // touch) or the machine, into the wall's worklet, into the speaker.
+//
+// Streams drop: a phone changes networks, a server hangs up, a lift goes out of signal, another app takes the
+// sound for a moment. A station that has played is never given up for that: it is asked for again, sooner and then
+// later, for as long as it is the one tuned, with static over the gap. Only a station that never plays at all is
+// called dead.
+
+const PLAY_WAIT_MS = 12000; // a station that has not started by now is dead
+const STUCK_MS = 3000; // a station that has played and then gone quiet this long is asked for again
+const SILENT_MS = 5000; // playing, but sending nothing at all
+const BACKOFF = [0, 1000, 2000, 4000, 8000, 15000]; // between tries to get a dropped station back
 
 export class NextDoor {
   constructor({ workletUrl, onHear, onTuned, onGap, onFail, onDry }) {
@@ -16,6 +26,13 @@ export class NextDoor {
     this.dry = false;
     this.unlocking = null;
     this.queue = [];
+    this.heard = false; // this station has played since it was tuned
+    this.tries = 0; // reconnections since it last played
+    this.downSince = 0; // when it stopped playing
+    this.retryAt = 0;
+    this.want = false; // we mean the stream to be playing (so a pause we did not make is undone)
+    this.blocked = false; // the browser refused to play it: a tap is needed
+    this.reconnects = 0; // how many times, all told (for tests)
   }
 
   get ready() {
@@ -52,17 +69,31 @@ export class NextDoor {
       const el = this.el;
       el.addEventListener('playing', () => {
         this.playing = true;
+        this.blocked = false;
         this.silentMs = 0;
-        if (this.pending) { this.pending = false; this.onTuned(this.index); }
+        this.tries = 0;
+        this.downSince = 0;
+        if (this.pending) {
+          this.pending = false;
+          if (!this.heard) this.onTuned(this.index); // back after a drop: no need to announce it again
+          this.heard = true;
+        }
       });
-      const stall = () => {
-        if (this.playing && !this.pending && this.station && !this.station.machine) this.onGap();
+      const down = () => {
+        if (!this.isStream() || this.asleep) return;
+        if (this.playing && !this.pending) this.onGap();
         this.playing = false;
+        if (!this.downSince) this.downSince = performance.now();
       };
-      el.addEventListener('waiting', stall);
-      el.addEventListener('stalled', stall);
-      el.addEventListener('error', () => {
-        if (!this.asleep && this.station && this.station.machine === undefined && el.getAttribute('src')) this.fail();
+      el.addEventListener('waiting', down);
+      el.addEventListener('stalled', down);
+      // the server hung up, or the connection broke: get it back (or, if it never played, it is no station)
+      el.addEventListener('ended', () => { if (this.isStream() && !this.asleep) this.drop(); });
+      el.addEventListener('error', () => { if (this.isStream() && !this.asleep && el.getAttribute('src')) this.drop(); });
+      // a pause we did not ask for (another app took the sound for a moment): play on
+      el.addEventListener('pause', () => {
+        if (!this.isStream() || this.asleep || !this.want || el.ended) return;
+        el.play().catch(() => { this.blocked = true; });
       });
     });
     return this.unlocking;
@@ -75,8 +106,49 @@ export class NextDoor {
     if (!this.ctx) return;
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     const el = this.el;
-    if (el && this.station && this.station.machine === undefined && el.getAttribute('src') && el.paused)
-      el.play().catch(() => {});
+    if (el && this.isStream() && el.getAttribute('src') && el.paused && this.want)
+      el.play().then(() => { this.blocked = false; }).catch(() => {});
+  }
+
+  // the stream is meant to be playing and is not (starting, or dropped and coming back): heard as tuning static
+  get tuning() {
+    return this.isStream() && !this.asleep && (this.pending || (this.want && !this.playing));
+  }
+
+  isStream() {
+    return !!this.station && this.station.machine === undefined;
+  }
+
+  // ask the server for the stream again, from now
+  connect() {
+    const el = this.el;
+    this.want = true;
+    this.pending = true;
+    this.playing = false;
+    this.silentMs = 0;
+    this.askedAt = performance.now();
+    el.src = this.station.url;
+    el.play().catch((e) => { if (e && e.name === 'NotAllowedError') this.blocked = true; });
+  }
+
+  // The stream has gone. If it never played, the station is no good; if it has, try again after a while.
+  drop() {
+    if (!this.heard) { this.fail(); return; }
+    if (this.retryAt) return; // already waiting to try again
+    if (this.playing && !this.pending) this.onGap();
+    this.playing = false;
+    this.pending = true; // static until it is back
+    if (!this.downSince) this.downSince = performance.now();
+    const wait = BACKOFF[Math.min(this.tries, BACKOFF.length - 1)];
+    this.tries++;
+    this.retryAt = performance.now() + wait;
+    const index = this.index;
+    setTimeout(() => {
+      this.retryAt = 0;
+      if (this.index !== index || this.asleep || !this.isStream()) return; // retuned meanwhile
+      this.reconnects++;
+      this.connect();
+    }, wait);
   }
 
   // out of sight: the sound stops and the stream is let go, so nothing plays or downloads in a pocket
@@ -85,6 +157,7 @@ export class NextDoor {
     this.asleep = true;
     this.ctx.suspend().catch(() => {});
     if (this.el && this.station && this.station.machine === undefined) {
+      this.want = false;
       this.el.pause();
       this.el.removeAttribute('src');
       this.el.load();
@@ -99,7 +172,7 @@ export class NextDoor {
     this.ctx.resume().catch(() => {});
     if (!this.asleep) return;
     this.asleep = false;
-    if (this.station && this.station.machine === undefined && this.index >= 0) this.tune(this.index, this.station);
+    if (this.isStream() && this.index >= 0) { this.heard = true; this.connect(); } // live again, quietly
   }
 
   get running() {
@@ -117,22 +190,22 @@ export class NextDoor {
     this.station = station;
     this.silentMs = 0;
     this.askedAt = performance.now();
+    this.heard = false;
+    this.tries = 0;
+    this.downSince = 0;
+    this.retryAt = 0;
     const el = this.el;
     if (station.machine !== undefined) {
       this.pending = false;
       this.playing = true;
+      this.want = false;
       if (el) { el.pause(); el.removeAttribute('src'); el.load(); }
       this.send({ type: 'machine', which: station.machine });
       this.onTuned(index);
       return;
     }
     this.send({ type: 'machine', which: null });
-    this.pending = true;
-    this.playing = false;
-    el.src = station.url;
-    el.play().catch(() => {
-      // a phone that will not play without a touch, or a stream that is not there: it is retried or skipped
-    });
+    this.connect();
   }
 
   fail() {
@@ -140,6 +213,7 @@ export class NextDoor {
     const i = this.index;
     this.pending = false;
     this.playing = false;
+    this.want = false;
     this.el.pause();
     this.el.removeAttribute('src');
     this.el.load();
@@ -153,8 +227,19 @@ export class NextDoor {
       // a stream that plays nothing at all (or that the browser will not let us hear) is no stream
       if (this.playing && m.peak < 1e-6) this.silentMs += m.dt * 1000;
       else if (m.peak >= 1e-6) this.silentMs = 0;
-      if (this.silentMs > 6000) { this.silentMs = 0; this.fail(); }
-      if (this.pending && performance.now() - this.askedAt > 12000) this.fail();
+      const now = performance.now();
+      if (!this.asleep && !this.blocked && this.want) {
+        if (!this.heard) {
+          // never played: dead after a while, or if it plays only silence
+          if (now - this.askedAt > PLAY_WAIT_MS || this.silentMs > SILENT_MS + 1000) { this.silentMs = 0; this.fail(); }
+        } else if (!this.retryAt) {
+          // has played: quiet too long, or stuck reconnecting, is a drop to recover from
+          const stuck = this.downSince && now - this.downSince > STUCK_MS && now - this.askedAt > STUCK_MS;
+          const mute = this.silentMs > SILENT_MS;
+          const slow = this.pending && now - this.askedAt > PLAY_WAIT_MS;
+          if (stuck || mute || slow) { this.silentMs = 0; this.drop(); }
+        }
+      }
     }
     const dry = !machine && (!this.playing || this.silentMs > 1500);
     if (dry !== this.dry) { this.dry = dry; this.onDry(dry); }
