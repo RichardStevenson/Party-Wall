@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 import { defineConfig, devices } from '@playwright/test';
 
 // Phones, emulated: Android in Chrome, an iPhone in WebKit. The live-radio tests run only with E2E_LIVE=1, the long

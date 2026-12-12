@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 import { test, expect } from '@playwright/test';
 
 // The machine next door only (?live=0): no network needed.

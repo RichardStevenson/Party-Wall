@@ -13,12 +13,17 @@
     "e2e": "npm run build && playwright test",
     "check": "npm test && npm run e2e"
   },
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "devDependencies": {
     "@playwright/test": "1.49",
     "esbuild": "^0.24.2",
     "pngjs": "^7.0.0"
   },
   "private": true,
-  "type": "module"
+  "type": "module",
+  "author": "Richard Stevenson",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RichardStevenson/Party-Wall.git"
+  }
 }

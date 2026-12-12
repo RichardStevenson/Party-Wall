@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // A storm of hands on the real page: drags, flicks on the dial, taps, holds, leaving and coming back, turning the
 // phone, the sound stopped by the browser, with stations on the dial that cut out, hang up, fail and are not
 // there. Afterwards: no errors, the game still running, memory steady, and the radio settled on what the dial says.

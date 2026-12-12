@@ -73,3 +73,16 @@ to GitHub Pages.
 | `src/main.js` | the page |
 | `test/` | node tests; `test/fixtures/known-analysis.json` holds band levels and onsets from a known-good analysis, which the filter is checked against |
 | `e2e/` | browser tests |
+
+## Licence
+
+Copyright (C) 2026 Richard Stevenson.
+
+PARTY WALL is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full terms.
+
+The stations on the dial are named only so the game can tune to them; their broadcasts and names belong to them, and
+no broadcast audio is in this repository. The tools used to build and test it (esbuild, pngjs, Playwright) are not
+part of the game and keep their own licences.

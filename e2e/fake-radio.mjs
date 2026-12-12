@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // A radio station for the tests: an MP3 sent round and round at the speed it plays, with the headers a page needs
 // to hear it, and faults to order. The path says how it behaves:
 //   /ok              plays for ever

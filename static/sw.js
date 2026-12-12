@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // Network first, the last copy when there is none: the machine next door plays offline.
 const CACHE = 'party-wall-__VERSION__';
 const SHELL = ['./', 'index.html', 'app.js', 'worklet.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];

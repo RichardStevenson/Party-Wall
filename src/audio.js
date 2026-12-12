@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // Next door: the audio graph. A stream (one <audio> element, reused so a phone lets it play again without a
 // touch) or the machine, into the wall's worklet, into the speaker.
 //

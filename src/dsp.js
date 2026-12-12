@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // The wall as a filter.
 //
 // Sixteen bands, bass on the left to the top on the right. Every brick left in a column takes its band down by

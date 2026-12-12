@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // Fuzzing the rules: many seeds of random input, frame-time spikes, resizes, stations failing, sound stopping, the
 // menu opening and closing, and long stretches of self-play. After every step: nothing has escaped the screen,
 // nothing is NaN, the wall's counts are its bricks, and nothing is stuck.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 import { Game, W, DEFAULT_SETTINGS } from './game.js';
 import { Renderer } from './render.js';
 import { Input } from './input.js';

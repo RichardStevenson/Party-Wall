@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // The machine next door: a drum, a bass and a few notes, three tunes. It plays when nothing else will come
 // through the wall, and every rule of the game works the same with it.
 

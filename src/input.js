@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // Fingers, mouse and keys, turned into what the game understands. A finger steering the paddle is sped up when it
 // moves quickly (see gain).
 //

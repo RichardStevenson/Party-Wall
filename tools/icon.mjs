@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // Draws the app's icons from the game itself: a hole knocked in the wall, and something glimpsed through it.
 //   node tools/icon.mjs [OUT_DIR]
 import { writeFileSync, mkdirSync } from 'node:fs';

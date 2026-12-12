@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // Who might be playing next door, in the order they sit on the dial. Every live stream here answers cross-origin
 // requests, so its sound can be put through the wall; the machines need no network at all.
 import { MACHINE_NAMES } from './machine.js';

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // The wall, running in the audio thread. Input: the station next door (or nothing, when the machine plays).
 // Between stations, the tuner's static goes in first. Output: what comes through. Reports go back about 50 times a second.
 import { WallFilter, COLS } from './dsp.js';

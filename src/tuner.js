@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // Between stations. The programme fades as the needle leaves a station, and in its place comes static whose tone
 // drifts, and a whistle that falls in pitch as the needle comes onto the next. All of it goes in before the wall,
 // so the bricks muffle the static as they muffle everything else. On a station (hiss 0, no whistle) nothing is

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // PARTY WALL: the rules. Next door's radio is on, and there is a wall in the way.
 //
 // Every column of bricks is one band of the sound. The broadcast loosens bricks (an onset in a band loosens the

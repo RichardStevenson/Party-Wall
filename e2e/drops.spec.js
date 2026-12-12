@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // Stations drop: a phone changes networks, a server hangs up, a signal goes. These put a station on the dial
 // that misbehaves to order (e2e/fake-radio.mjs) and check that next door comes back, on the same station, and
 // that only a station that never plays is passed over.

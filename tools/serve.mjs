@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Richard Stevenson
 // A small static server for dist/ (or any folder).   node tools/serve.mjs [DIR] [PORT]
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
