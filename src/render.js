@@ -3,7 +3,7 @@
 // The picture: above the wall the air, the wall with the station's name behind it, below it the room, lit only by
 // what gets through, and under the room the set: a grille, the dial and a grip. Drawn pixel by pixel into a 32-bit
 // buffer (ImageData order: R, G, B, A in memory), in sixteen-bit colour.
-import { W, CW, COLS, ROWS, EMPTY, CRACKED, STATIC, THROUGH, PAD_W, BALL_R, M_ROWS, M_STAYS, M_BALL, M_MISS,
+import { lagSetting, W, CW, COLS, ROWS, EMPTY, CRACKED, STATIC, THROUGH, PAD_W, BALL_R, M_ROWS, M_STAYS, M_BALL, M_MISS,
   M_ALONE, M_AWAY, M_LAG, MENU_LINE, MENU_GAP, GLASS_H, NEEDLE_X, PITCH, HINT } from './game.js';
 import { glyph } from './font.js';
 
@@ -134,7 +134,7 @@ export class Renderer {
       const v = r === M_STAYS ? (s.wanders ? 'WANDERS' : 'STAYS') : r === M_BALL ? ball[s.ball] :
         r === M_MISS ? String(s.miss) : r === M_ALONE ? (s.waits ? 'WAITS' : 'PLAYS') :
         r === M_AWAY ? (s.away ? 'PLAYS' : 'STOPS') :
-        r === M_LAG ? (s.lag === 'auto' ? 'AUTO' : s.lag ? `0.${s.lag / 100} S` : 'NONE') : '';
+        r === M_LAG ? lagLabel(s.lag) : '';
       const ink = r === g.menuRow ? INK.menuOn : INK.menuOff;
       if (r === g.menuRow) this.text(2, y, '>', INK.menuOn);
       this.text(16, y, left[r], ink);
@@ -374,4 +374,11 @@ export class Renderer {
           if (x * x + y * y <= BALL_R * BALL_R + 1 && keep(by + y)) this.dot(bx + x, by + y, INK.white);
     }
   }
+}
+
+// SOUND LAG in the menu: AUTO, AUTO+30MS, 0.2 S, NONE (nine letters at most, clear of the row's name)
+export function lagLabel(v) {
+  const { auto, ms } = lagSetting(v);
+  if (auto) return ms ? `AUTO${ms > 0 ? '+' : '-'}${Math.abs(ms)}MS` : 'AUTO';
+  return ms ? `0.${ms / 100} S` : 'NONE';
 }

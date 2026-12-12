@@ -164,6 +164,54 @@ test('a knock is a tone that dies away, added to what comes through', () => {
   for (const v of y) assert.ok(Math.abs(v) <= 1);
 });
 
+test('a knock asked for at a sample starts on that sample; one already due starts at once', () => {
+  const sr = 48000, f = new WallFilter(sr);
+  f.setWall(new Array(COLS).fill(ROWS), false);
+  f.t = 1000000; // the context's sample count
+  for (const ask of [1000000 + 3001, 1000000 + 77]) {
+    const g = new WallFilter(sr);
+    g.setWall(new Array(COLS).fill(ROWS), false);
+    g.t = 1000000;
+    g.strike(150, 1300, 7, ask);
+    const [y] = run(g, new Float64Array(6000));
+    const first = y.findIndex((v) => v !== 0);
+    assert.equal(first + 1000000, ask, `asked for ${ask - 1000000}, began at ${first}`);
+  }
+  f.strike(150, 1300, 7, 5); // long gone by
+  const [y] = run(f, new Float64Array(100));
+  assert.equal(y.findIndex((v) => v !== 0), 0);
+});
+
+test('a burst asked for at a sample comes out within half a frame of it', () => {
+  const sr = 48000, c = 5, hz = 750, x = sine(sr * 2, sr, hz);
+  const onset = (at) => {
+    const f = new WallFilter(sr);
+    f.setWall(new Array(COLS).fill(ROWS), false);
+    run(f, x.subarray(0, sr / 2)); // settled, wall whole
+    const t0 = f.t;
+    f.burst(c, 1, at === null ? null : t0 + at);
+    const [y] = run(f, x.subarray(sr / 2, sr));
+    const quiet = rms(y, 0, 200);
+    for (let i = 0; i + 64 < y.length; i += 16) if (rms(y, i, i + 64) > quiet * 3) return i;
+    return -1;
+  };
+  assert.ok(onset(null) <= 256 + 16, 'one asked for now: with the next frame');
+  for (const at of [2400, 4800, 10000, 10100]) {
+    const got = onset(at);
+    assert.ok(Math.abs(got - at) <= 128 + 16, `asked for ${at} samples on, came ${got} on`);
+  }
+});
+
+test('the sample clock: what is analysed is stamped with when it comes out', () => {
+  const sr = 48000, stamps = [];
+  const f = new WallFilter(sr, { onPair: (w) => stamps.push(w.heardAt()) });
+  f.t = 5000;
+  run(f, new Float64Array(sr / 10));
+  assert.ok(stamps.length > 5);
+  for (let i = 1; i < stamps.length; i++) assert.equal(stamps[i] - stamps[i - 1], 2 * f.hop, 'one a pair of frames');
+  assert.equal(stamps[0], 5000 + 2 * f.hop + f.hop / 2, 'half a frame after the second frame is made');
+});
+
 test('loud input is held to full scale', () => {
   const f = new WallFilter(48000);
   f.setWall(new Array(COLS).fill(0), true);

@@ -77,12 +77,15 @@ to GitHub Pages.
 
 ## Slow speakers
 
-Bluetooth headphones hear the sound a fifth of a second or more after it is made. The browser says how late
-(`AudioContext.outputLatency`), and with SOUND LAG on AUTO the game plays the ball's sounds that much early, by
-sending a ghost of the ball ahead over the wall, so that they are heard as it touches; and it shows what the music
-does to the wall that much late, so that the wall moves with what is heard. The figure is followed smoothly as it
-drifts or as the sound moves to another speaker (`src/lag.js`). Where a phone misjudges its own lag, SOUND LAG in the
-menu sets it by hand, from NONE to 0.4 seconds.
+Bluetooth headphones hear the sound a fifth of a second or more after it is made. The browser says when each sample
+will be heard (`AudioContext.getOutputTimestamp()`, or failing that `outputLatency`), and with SOUND LAG on AUTO the
+game sends a ghost of the ball ahead over the wall to find its touches, then has each knock played on the very sample
+that will be heard as the touch is seen: a frame for the picture to reach the screen is allowed for, and where in
+doubt the sound comes a touch late rather than early, since a sound before its sight is noticed far sooner. What the
+music does to the wall is shown as the music is heard, each report stamped with the sample it came from. The figures
+are followed smoothly as they drift or as the sound moves to another speaker, and a clock that stands still or runs
+at the wrong speed is not believed (`src/lag.js`). Bluetooth delay reports are often a guess, so AUTO+30MS, AUTO+60MS
+and AUTO-30MS take the browser's word and correct it; the menu can also set the lag outright, from NONE to 0.4 seconds.
 
 ## Licence
 

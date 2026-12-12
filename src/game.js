@@ -25,7 +25,15 @@ export const BUILD = 0, SERVE = 1, PLAY = 2, THROUGH = 3;
 export const M_PLAY = 0, M_STAYS = 1, M_BALL = 2, M_MISS = 3, M_ALONE = 4, M_AWAY = 5, M_LAG = 6, M_ROWS = 7;
 export const MENU_LINE = [0, 1, 2, 3, 4, 5, 6];
 // how late the sound reaches the ears: 'auto' (as the browser reports it) or a number of ms
-export const LAGS = ['auto', 0, 100, 200, 300, 400];
+// AUTO takes the browser's word; AUTO+30 and so on take its word and add to it (a headset that says less than it
+// does: Bluetooth delay reports are often a guess); the numbers ignore the browser altogether
+export const LAGS = ['auto', 'auto+30', 'auto+60', 'auto-30', 0, 100, 200, 300, 400];
+// a setting from LAGS as { auto, ms }: AUTO plus ms, or ms alone
+export function lagSetting(v) {
+  if (typeof v === 'number') return { auto: false, ms: v };
+  const m = /^auto([+-]\d+)?$/.exec(v || 'auto');
+  return m ? { auto: true, ms: m[1] ? Number(m[1]) : 0 } : { auto: true, ms: 0 };
+}
 export const MENU_GAP = 19;
 
 // the room between the wall and the paddle: the same on every screen, so the ball takes the same time
@@ -131,6 +139,7 @@ export class Game {
     this.dwell = 0; this.asked = -1; this.placed = false;
     this.hiss = 0; this.whistle = 0; this.nearest = -1;
     this.lag = 0; // ms between the sound being made and being heard (a Bluetooth speaker: 200 or more)
+    this.lead = 0; // ms more to look ahead: sounds found then are held by the sound itself until their moment
     this.ahead = new Map(); // sounds already played ahead of their touch: key -> until when (clock)
     this.clock = 0;
     this.sound = sound;
@@ -418,11 +427,12 @@ export class Game {
     for (const f of sounds) this.emit(f.type, { ...f, key });
   }
 
-  // play now what the ball is about to touch, `lag` ms early, so that it is heard at the touch
+  // send now what the ball is about to touch, up to `lag` + `lead` ms ahead, each with how far ahead it is (`early`),
+  // so that it can be played to the sample `lag` ms before the touch and heard at it
   soundAhead() {
     for (const [k, until] of this.ahead) if (until < this.clock) this.ahead.delete(k);
     if (this.lag < 20) return;
-    for (const e of this.forecast(this.lag)) {
+    for (const e of this.forecast(this.lag + this.lead)) {
       if (this.ahead.has(e.key)) continue;
       this.ahead.set(e.key, this.clock + e.at + 250);
       for (const f of e.sounds) this.emit(f.type, { ...f, key: e.key, early: e.at });
@@ -529,8 +539,9 @@ export class Game {
   }
 
   // how late the sound is heard, in ms: hit sounds are played that much ahead
-  setLag(ms) {
+  setLag(ms, lead = 0) {
     this.lag = Math.max(0, Math.min(600, ms || 0));
+    this.lead = Math.max(0, Math.min(60, lead || 0));
   }
 
   setSound(s) {

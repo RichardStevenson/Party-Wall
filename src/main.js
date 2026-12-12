@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Richard Stevenson
-import { Game, W, DEFAULT_SETTINGS } from './game.js';
+import { lagSetting, Game, W, DEFAULT_SETTINGS } from './game.js';
 import { Renderer } from './render.js';
 import { Input } from './input.js';
 import { NextDoor } from './audio.js';
 import { stationList, nextStation } from './stations.js';
-import { LagFollower } from './lag.js';
+import { LagFollower, AudioClock, FrameTime } from './lag.js';
 
 const KEY = 'party-wall';
 const DEAD_MS = 90000; // a station that would not play is passed over this long
@@ -198,9 +198,9 @@ function carryOut(effects) {
       }
       case 'strike':
         if (f.sure) knock(f, 0); // must be heard: waits for the sound to be ready
-        else if (door.ready) door.send(f);
+        else if (door.ready) door.send(timed(f));
         break;
-      case 'burst': if (door.ready) door.send(f); break;
+      case 'burst': if (door.ready) door.send(timed(f)); break;
       case 'choose': if (door.ctx) tuneTo(f.index); break;
       case 'settings': save({ settings: f.settings }); break;
       case 'vibrate': try { if (navigator.vibrate) navigator.vibrate(f.ms); } catch (e) { /* not here */ } break;
@@ -217,37 +217,71 @@ function soundState() {
   return performance.now() - unlockedAt < 800 ? 'on' : 'stopped'; // the first touch's lift is about to start it
 }
 
-// How late the sound reaches the ears: the browser's own figure (a Bluetooth speaker adds a fifth of a second or
-// more), or the menu's. Hit sounds are played that much early; what the music does to the wall is shown that late.
-// The browser's figure jitters, drifts and jumps (another speaker): it is followed smoothly (src/lag.js).
+// How late the sound reaches the ears: the browser's own word (a Bluetooth speaker adds a fifth of a second or more),
+// AUTO with something added from the menu, or the menu's figure alone. Hit sounds are sent ahead and played on the
+// sample that is heard as the ball lands; what the music does to the wall is shown as it is heard. The browser's word
+// jitters, drifts and jumps (another speaker): it is followed smoothly (src/lag.js).
 function lagSeen() {
   const c = door.ctx;
   return c ? 1000 * ((c.outputLatency || 0) + (c.baseLatency || 0)) : 0;
 }
+const clock = new AudioClock(); // which sample is heard when
+const shown = new FrameTime(); // how long a drawn frame takes to be seen
 const follow = new LagFollower(0);
-let lagNow = 0;
+let lagNow = 0; // the lag in use (ms)
+let extra = 0; // how much later than the browser's word the music is shown: the menu, and the follower's gliding
+let knockExtra = 0; // and the knocks: the menu only, so each lands where the browser says it will be heard
+let drawnAt = 0; // the time of the frame being drawn
 function lagMs() {
   return Math.round(lagNow);
+}
+// a sound sent ahead of its touch (`early` ms ahead): to be played so that it is heard as the touch is seen. The touch
+// falls somewhere in a frame and is seen when the next is drawn, half a frame later on average; and a sound before
+// its sight is noticed far sooner than one after it (broadcasters' tests: 45 ms early against 125 ms late), so where
+// in doubt the sound is put later, not earlier.
+function timed(f) {
+  if (typeof f.early !== 'number' || !clock.ready) return f;
+  return { ...f, at: clock.playAt(drawnAt + f.early + shown.shown + shown.ms / 2, knockExtra) };
 }
 const heard = []; // what the wall heard, waiting until it is heard in the room
 function hear(m) {
   heard.push({ at: performance.now(), m });
 }
-function catchUp(now, lag) {
-  while (heard.length && now - heard[0].at >= lag) game.hear(heard.shift().m);
+// when a report from the wall should be shown: as what it heard comes out, less the time a frame takes to be seen
+function showAt(h) {
+  if (typeof h.m.heard === 'number' && clock.ready) return clock.heardAt(h.m.heard, extra) - shown.shown;
+  return h.at + lagNow;
+}
+function catchUp(now) {
+  while (heard.length && now >= showAt(heard[0])) game.hear(heard.shift().m);
   if (heard.length > 200) heard.splice(0, heard.length - 200);
+}
+
+function timing(now, ms) {
+  const c = door.ctx, running = c && c.state === 'running';
+  shown.see(ms);
+  if (running) {
+    let ts = null;
+    try { if (c.getOutputTimestamp) ts = c.getOutputTimestamp(); } catch (e) { /* not here */ }
+    clock.see(c.currentTime, now, ts, lagSeen());
+  }
+  const seen = clock.ready ? clock.lag : lagSeen();
+  const set = lagSetting(game.settings.lag);
+  if (!follow.started && running) follow.begin(seen); // the sound has just come on
+  if (set.auto) lagNow = follow.step(seen, ms / 1000) + set.ms;
+  else lagNow = follow.step(seen, ms / 1000, set.ms);
+  extra = lagNow - seen;
+  knockExtra = set.auto ? set.ms : set.ms - seen;
+  game.setLag(lagMs(), 2 * shown.ms);
 }
 
 function frame(now) {
   const ms = now - last;
   last = now;
   game.setSound(soundState());
-  const set = game.settings.lag;
-  if (!follow.started && door.ctx && door.ctx.state === 'running') follow.begin(lagSeen()); // the sound has just come on
-  lagNow = follow.step(lagSeen(), ms / 1000, set === 'auto' ? null : set);
-  const lag = lagMs();
-  game.setLag(lag);
-  catchUp(now, lag);
+  drawnAt = now;
+  timing(now, ms);
+  catchUp(now);
   game.step(ms, input.take(Math.min(ms, 120)));
   carryOut(game.takeEffects());
   renderer.draw(game);
@@ -261,5 +295,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // for the tests: a window onto the game
-window.partyWall = { game, door, input, toGame, lagMs, lagSeen, follow, heard, get renderer() { return renderer; },
+window.partyWall = { game, door, input, toGame, lagMs, lagSeen, follow, heard, clock, shown, get renderer() { return renderer; },
   layout: Object.assign(layout, { ox: () => renderer.ox, oy: () => renderer.oy }) };

@@ -12,11 +12,13 @@ class WallProcessor extends AudioWorkletProcessor {
     this.hot = 0;
     this.loud = 0;
     this.pairs = 0;
+    this.heardSum = 0;
     this.filter = new WallFilter(sampleRate, {
       onPair: (f) => {
         this.hot |= f.hot;
         this.loud |= f.loud;
         this.pairs++;
+        this.heardSum += f.heardAt(); // when what it heard comes out, by the sample clock
       },
     });
     this.machine = null;
@@ -31,8 +33,8 @@ class WallProcessor extends AudioWorkletProcessor {
   message(m) {
     const f = this.filter;
     if (m.type === 'wall') f.setWall(m.counts, m.through);
-    else if (m.type === 'burst') for (const c of m.cols) f.burst(c, m.amount);
-    else if (m.type === 'strike') f.strike(m.hz, m.amp, m.fall);
+    else if (m.type === 'burst') for (const c of m.cols) f.burst(c, m.amount, this.sample(m.at));
+    else if (m.type === 'strike') f.strike(m.hz, m.amp, m.fall, this.sample(m.at));
     else if (m.type === 'dial') this.tuner.set(m.hiss, m.whistle);
     else if (m.type === 'machine') {
       if (m.which === null) this.machine = null;
@@ -41,7 +43,13 @@ class WallProcessor extends AudioWorkletProcessor {
     }
   }
 
+  // a moment in context time (s) as a sample number; none: now
+  sample(at) {
+    return typeof at === 'number' && Number.isFinite(at) ? Math.round(at * sampleRate) : null;
+  }
+
   process(inputs, outputs) {
+    if (typeof currentFrame === 'number') this.filter.t = currentFrame; // the context's own sample count
     const out = outputs[0];
     const outL = out[0], outR = out[1] || null;
     const len = outL.length;
@@ -77,6 +85,7 @@ class WallProcessor extends AudioWorkletProcessor {
         type: 'hear',
         pairs: this.pairs,
         dt: this.pairs * f.dt,
+        heard: this.heardSum / this.pairs / sampleRate, // context time at which what it heard comes out
         hot: this.hot,
         loud: this.loud,
         show: Array.from(f.show),
@@ -89,6 +98,7 @@ class WallProcessor extends AudioWorkletProcessor {
       this.hot = 0;
       this.loud = 0;
       this.pairs = 0;
+      this.heardSum = 0;
       this.sinceReport = 0;
     }
     return true;

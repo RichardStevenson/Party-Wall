@@ -137,8 +137,16 @@ export class WallFilter {
     this.inPeak = 0; // the largest input sample since it was last read
 
     this.tones = [];
-    for (let i = 0; i < 6; i++) this.tones.push({ ph: 0, f: 0, amp: 0, dec: 0 });
+    for (let i = 0; i < 6; i++) this.tones.push({ ph: 0, f: 0, amp: 0, dec: 0, at: 0 });
     this.toneNext = 0;
+    this.step = (24000 / sampleRate) / 32768; // a knock's fall, beyond its decay, per sample
+    this.waiting = []; // bursts held until their moment: { c, amount, at }
+    // the sample clock: the number of the next sample out (the worklet sets it from the context's own count).
+    // Sounds can be asked for at a sample: a knock starts on it exactly, a burst within half a frame of it.
+    this.t = 0;
+    // what the analysis hears is heard in the room this many samples after it is analysed (see heardAt)
+    this.delay = hop / 2;
+    this.lastPairAt = 0;
   }
 
   setWall(counts, through) {
@@ -147,14 +155,18 @@ export class WallFilter {
   }
 
   // a band let through whole for a moment (1 = whole); it falls away over about 0.4 s
-  burst(c, amount = 1) {
-    if (c >= 0 && c < COLS) this.burstAmt[c] = Math.max(this.burstAmt[c], amount);
+  burst(c, amount = 1, at = null) {
+    if (!(c >= 0 && c < COLS)) return;
+    if (at !== null && at > this.t + this.hop / 2) { this.waiting.push({ c, amount, at }); return; }
+    this.burstAmt[c] = Math.max(this.burstAmt[c], amount);
   }
 
   // A knock: a sine at hz, amplitude amp (of 32768), dying away. `fall` is a shift: the amplitude
   // loses 1/2^fall of itself every 1/24000 s.
-  strike(hz, amp, fall) {
+  // `at`: the sample to start on (by the sample clock); none, or one gone by: the next sample out.
+  strike(hz, amp, fall, at = null) {
     const t = this.tones[this.toneNext++ % 6];
+    t.at = at === null ? 0 : at;
     t.ph = 0;
     t.f = hz / this.sr;
     t.amp = amp / 32768;
@@ -171,14 +183,29 @@ export class WallFilter {
       if (a > peak) peak = a;
       this.inL[this.fill] = l;
       this.inR[this.fill] = r;
-      outL[i] = this.readyL[this.fill];
-      if (outR) outR[i] = this.readyR[this.fill];
+      let oL = this.readyL[this.fill], oR = this.readyR[this.fill];
+      for (const t of this.tones) { // the knocks, added on the way out, each from its own sample
+        if (t.amp < 8 / 32768 || t.at > this.t) continue;
+        t.ph += t.f;
+        if (t.ph >= 1) t.ph -= 1;
+        const v = Math.sin(2 * Math.PI * t.ph) * t.amp;
+        oL += v; oR += v;
+        t.amp = t.amp * t.dec - this.step;
+      }
+      outL[i] = oL > 1 ? 1 : oL < -1 ? -1 : oL;
+      if (outR) outR[i] = oR > 1 ? 1 : oR < -1 ? -1 : oR;
+      this.t++;
       if (++this.fill === hop) {
         this.fill = 0;
         this.frame();
       }
     }
     this.inPeak = peak;
+  }
+
+  // the sample at which what the last analysis heard comes out: the middle of its two frames, through the filter
+  heardAt() {
+    return this.lastPairAt + this.delay;
   }
 
   frame() {
@@ -203,7 +230,16 @@ export class WallFilter {
     }
     if (++this.frames === 2) {
       this.frames = 0;
+      this.lastPairAt = this.t;
       this.analyse();
+    }
+    if (this.waiting.length) { // bursts whose moment falls in the frame about to go out
+      const by = this.t + this.hop / 2;
+      this.waiting = this.waiting.filter((w) => {
+        if (w.at > by) return true;
+        this.burstAmt[w.c] = Math.max(this.burstAmt[w.c], w.amount);
+        return false;
+      });
     }
     for (let c = 0; c < COLS; c++) {
       const g = this.gain[c] > this.burstAmt[c] ? this.gain[c] : this.burstAmt[c];
@@ -219,18 +255,6 @@ export class WallFilter {
       this.readyR[i] = (this.olaR[i] + im[i] * win[i]) * scale;
       this.olaL[i] = re[hop + i] * win[hop + i];
       this.olaR[i] = im[hop + i] * win[hop + i];
-    }
-    for (const t of this.tones) {
-      if (t.amp < 8 / 32768) continue;
-      const step = (24000 / this.sr) / 32768;
-      for (let i = 0; i < hop && t.amp >= 8 / 32768; i++) {
-        t.ph += t.f;
-        if (t.ph >= 1) t.ph -= 1;
-        const v = Math.sin(2 * Math.PI * t.ph) * t.amp;
-        this.readyL[i] += v;
-        this.readyR[i] += v;
-        t.amp = t.amp * t.dec - step;
-      }
     }
     for (let i = 0; i < hop; i++) {
       const l = this.readyL[i], r = this.readyR[i];
