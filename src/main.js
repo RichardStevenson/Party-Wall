@@ -5,6 +5,7 @@ import { Renderer } from './render.js';
 import { Input } from './input.js';
 import { NextDoor } from './audio.js';
 import { stationList, nextStation } from './stations.js';
+import { LagFollower } from './lag.js';
 
 const KEY = 'party-wall';
 const DEAD_MS = 90000; // a station that would not play is passed over this long
@@ -41,7 +42,7 @@ function firstStation() {
 let failTimer = 0;
 const door = new NextDoor({
   workletUrl: new URL('./worklet.js', import.meta.url).href,
-  onHear: (m) => game.hear(m),
+  onHear: (m) => hear(m),
   onTuned: (i) => {
     game.tuned(i, game.stations[i].name);
     save({ station: game.stations[i].name });
@@ -216,10 +217,37 @@ function soundState() {
   return performance.now() - unlockedAt < 800 ? 'on' : 'stopped'; // the first touch's lift is about to start it
 }
 
+// How late the sound reaches the ears: the browser's own figure (a Bluetooth speaker adds a fifth of a second or
+// more), or the menu's. Hit sounds are played that much early; what the music does to the wall is shown that late.
+// The browser's figure jitters, drifts and jumps (another speaker): it is followed smoothly (src/lag.js).
+function lagSeen() {
+  const c = door.ctx;
+  return c ? 1000 * ((c.outputLatency || 0) + (c.baseLatency || 0)) : 0;
+}
+const follow = new LagFollower(0);
+let lagNow = 0;
+function lagMs() {
+  return Math.round(lagNow);
+}
+const heard = []; // what the wall heard, waiting until it is heard in the room
+function hear(m) {
+  heard.push({ at: performance.now(), m });
+}
+function catchUp(now, lag) {
+  while (heard.length && now - heard[0].at >= lag) game.hear(heard.shift().m);
+  if (heard.length > 200) heard.splice(0, heard.length - 200);
+}
+
 function frame(now) {
   const ms = now - last;
   last = now;
   game.setSound(soundState());
+  const set = game.settings.lag;
+  if (!follow.started && door.ctx && door.ctx.state === 'running') follow.begin(lagSeen()); // the sound has just come on
+  lagNow = follow.step(lagSeen(), ms / 1000, set === 'auto' ? null : set);
+  const lag = lagMs();
+  game.setLag(lag);
+  catchUp(now, lag);
   game.step(ms, input.take(Math.min(ms, 120)));
   carryOut(game.takeEffects());
   renderer.draw(game);
@@ -233,5 +261,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // for the tests: a window onto the game
-window.partyWall = { game, door, input, toGame, get renderer() { return renderer; },
+window.partyWall = { game, door, input, toGame, lagMs, lagSeen, follow, heard, get renderer() { return renderer; },
   layout: Object.assign(layout, { ox: () => renderer.ox, oy: () => renderer.oy }) };

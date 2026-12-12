@@ -22,8 +22,10 @@ export const BALL_R = 3;
 export const PAD_W = 40;
 export const EMPTY = 0, BRICK = 1, CRACKED = 2, STATIC = 3;
 export const BUILD = 0, SERVE = 1, PLAY = 2, THROUGH = 3;
-export const M_PLAY = 0, M_STAYS = 1, M_BALL = 2, M_MISS = 3, M_ALONE = 4, M_AWAY = 5, M_ROWS = 6;
-export const MENU_LINE = [0, 1, 2, 3, 4, 5];
+export const M_PLAY = 0, M_STAYS = 1, M_BALL = 2, M_MISS = 3, M_ALONE = 4, M_AWAY = 5, M_LAG = 6, M_ROWS = 7;
+export const MENU_LINE = [0, 1, 2, 3, 4, 5, 6];
+// how late the sound reaches the ears: 'auto' (as the browser reports it) or a number of ms
+export const LAGS = ['auto', 0, 100, 200, 300, 400];
 export const MENU_GAP = 19;
 
 // the room between the wall and the paddle: the same on every screen, so the ball takes the same time
@@ -35,6 +37,10 @@ export const NEEDLE_X = W / 2;
 export const PITCH = 40, GAP_FAR = 24, GAP_MACHINE = 56; // tape pixels between stations, and between the blocks
 
 const LOOSE_MS = 1600, REST_MS = 900;
+// the sounds of the ball touching things
+const PADDLE_SOUNDS = [{ type: 'strike', hz: 96, amp: 1500, fall: 9 }, { type: 'burst', cols: [0, 1, 2], amount: 3000 / 4096 }];
+const STONE_SOUNDS = [{ type: 'strike', hz: 150, amp: 1300, fall: 7 }]; // stone: a dull knock
+const BREAK_SOUNDS = (c) => [{ type: 'burst', cols: [c], amount: 1 }];
 const QUIET_GROW = 8000, QUIET_AGAIN = 4000;
 const PACE = [78, 100, 126];
 const FRICTION = 3.5; // the tape's slowing, per second
@@ -78,7 +84,7 @@ export function whistleAt(d) {
 }
 
 // away: with the page out of sight, next door goes quiet (false) or plays on (true)
-export const DEFAULT_SETTINGS = { wanders: false, ball: 1, miss: 1, waits: false, away: false };
+export const DEFAULT_SETTINGS = { wanders: false, ball: 1, miss: 1, waits: false, away: false, lag: 'auto' };
 
 export class Game {
   // sound: 'off' before the page may make any (the set is switched off), 'on', or 'stopped' when the browser has
@@ -124,6 +130,9 @@ export class Game {
     this.needle = 0; this.vel = 0; this.dialHeld = false; this.coast = false; this.target = -1;
     this.dwell = 0; this.asked = -1; this.placed = false;
     this.hiss = 0; this.whistle = 0; this.nearest = -1;
+    this.lag = 0; // ms between the sound being made and being heard (a Bluetooth speaker: 200 or more)
+    this.ahead = new Map(); // sounds already played ahead of their touch: key -> until when (clock)
+    this.clock = 0;
     this.sound = sound;
     this.warm = sound === 'on' ? 1 : 0; // the lamp, warming up as the set comes on
     this.hintMs = HINT_MS; // how long the line in the air stays once play starts
@@ -255,10 +264,11 @@ export class Game {
   meet(r, c) {
     const kind = this.wall[r][c], x = c * CW + CW / 2, y = this.WALL_Y + r * this.RH + this.RH / 2;
     const s = this.stats;
+    const key = `b${r},${c}`;
     if (kind === STATIC) {
       this.wall[r][c] = EMPTY;
       s.staticHit++;
-      this.emit('burst', { cols: [c], amount: 1 });
+      this.voice(key, BREAK_SOUNDS(c));
       this.spray(x, y, 'static', 5);
       this.recount();
       return false;
@@ -267,7 +277,7 @@ export class Game {
       this.wall[r][c] = EMPTY;
       this.loose[r][c] = 0;
       s.broken++; s.pierced++;
-      this.emit('burst', { cols: [c], amount: 1 });
+      this.voice(key, BREAK_SOUNDS(c));
       this.emit('vibrate', { ms: 12 });
       this.spray(x, y, 'hot', 7);
       this.recount();
@@ -277,13 +287,13 @@ export class Game {
     if (kind === CRACKED) {
       this.wall[r][c] = EMPTY;
       s.broken++;
-      this.emit('burst', { cols: [c], amount: 1 });
+      this.voice(key, BREAK_SOUNDS(c));
       this.emit('vibrate', { ms: 8 });
       this.spray(x, y, 'brick', 5);
       this.recount();
     } else {
       this.wall[r][c] = CRACKED;
-      this.emit('strike', { hz: 150, amp: 1300, fall: 7 }); // stone: a dull knock
+      this.voice(key, STONE_SOUNDS);
     }
     return true;
   }
@@ -304,43 +314,118 @@ export class Game {
     this.stateMs = 0;
   }
 
-  moveBall(ms) {
-    let dx = (this.ballVx * ms) / 1000, dy = (this.ballVy * ms) / 1000;
+  // The ball's flight for ms, two pixels at a time, off the side walls, the top, the bricks and the paddle. `b` is
+  // a ball ({ x, y, vx, vy }); `h` says what is where and what happens on touching it, so that the same flight
+  // serves the real ball and a ghost sent ahead to hear what is coming. Returns 'paddle' or 'lost' if it ended so.
+  fly(b, ms, h) {
+    let dx = (b.vx * ms) / 1000, dy = (b.vy * ms) / 1000;
     const far = Math.max(Math.abs(dx), Math.abs(dy));
     const steps = Math.floor(far / 2) + 1;
     for (let s = 0; s < steps; s++) {
-      this.ballX += dx / steps;
-      let x = Math.floor(this.ballX), y = Math.floor(this.ballY);
-      let lead = x + (this.ballVx > 0 ? BALL_R : -BALL_R), hit;
+      b.x += dx / steps;
+      let x = Math.floor(b.x), y = Math.floor(b.y);
+      let lead = x + (b.vx > 0 ? BALL_R : -BALL_R), hit;
       if (lead < 0 || lead >= W) {
-        this.ballVx = -this.ballVx; dx = -dx; this.ballX += (2 * dx) / steps;
-      } else if ((hit = this.brickAt(lead, y)) && this.meet(hit[0], hit[1])) {
-        this.ballVx = -this.ballVx; dx = -dx; this.ballX += dx / steps;
+        b.vx = -b.vx; dx = -dx; b.x += (2 * dx) / steps;
+      } else if ((hit = h.at(lead, y)) && h.brick(hit[0], hit[1], ((s + 1) * ms) / steps)) {
+        b.vx = -b.vx; dx = -dx; b.x += dx / steps;
       }
-      this.ballY += dy / steps;
-      x = Math.floor(this.ballX); y = Math.floor(this.ballY);
-      lead = y + (this.ballVy > 0 ? BALL_R : -BALL_R);
+      b.y += dy / steps;
+      x = Math.floor(b.x); y = Math.floor(b.y);
+      lead = y + (b.vy > 0 ? BALL_R : -BALL_R);
       if (lead < this.WALL_Y) {
-        this.ballVy = -this.ballVy; dy = -dy; this.ballY += (2 * dy) / steps;
-      } else if ((hit = this.brickAt(x, lead)) && this.meet(hit[0], hit[1])) {
-        this.ballVy = -this.ballVy; dy = -dy; this.ballY += dy / steps;
-      } else if (this.ballVy > 0 && lead >= this.PAD_Y && lead < this.PAD_Y + 8 &&
-                 x >= this.padX - PAD_W / 2 - 3 && x <= this.padX + PAD_W / 2 + 3) {
-        const v = this.speed(), off = x - this.padX, limit = v * 0.88;
-        this.ballVx = (off * v * 2) / PAD_W + this.ballVx / 6;
-        if (this.ballVx > limit) this.ballVx = limit;
-        if (this.ballVx < -limit) this.ballVx = -limit;
-        this.ballVy = -Math.sqrt(v * v - this.ballVx * this.ballVx);
-        this.ballY = this.PAD_Y - BALL_R - 1;
-        this.stats.paddle++;
-        this.emit('strike', { hz: 96, amp: 1500, fall: 9 }); // a knock on the wall: the bass next door answers
-        this.emit('burst', { cols: [0, 1, 2], amount: 3000 / 4096 });
-        this.robotLean = (this.dice() % 31) - 15;
-        return;
+        b.vy = -b.vy; dy = -dy; b.y += (2 * dy) / steps;
+      } else if ((hit = h.at(x, lead)) && h.brick(hit[0], hit[1], ((s + 1) * ms) / steps)) {
+        b.vy = -b.vy; dy = -dy; b.y += dy / steps;
+      } else if (b.vy > 0 && lead >= this.PAD_Y && lead < this.PAD_Y + 8 &&
+                 x >= h.pad - PAD_W / 2 - 3 && x <= h.pad + PAD_W / 2 + 3) {
+        const v = this.speed(), off = x - h.pad, limit = v * 0.88;
+        b.vx = (off * v * 2) / PAD_W + b.vx / 6;
+        if (b.vx > limit) b.vx = limit;
+        if (b.vx < -limit) b.vx = -limit;
+        b.vy = -Math.sqrt(v * v - b.vx * b.vx);
+        b.y = this.PAD_Y - BALL_R - 1;
+        h.paddle(((s + 1) * ms) / steps);
+        return 'paddle';
       } else if (y > this.LOSE_Y) {
-        this.loseBall();
-        return;
+        h.lost();
+        return 'lost';
       }
+    }
+    return null;
+  }
+
+  moveBall(ms) {
+    const b = { x: this.ballX, y: this.ballY, vx: this.ballVx, vy: this.ballVy };
+    const end = this.fly(b, ms, {
+      at: (x, y) => this.brickAt(x, y),
+      brick: (r, c) => this.meet(r, c),
+      pad: this.padX,
+      paddle: () => {
+        this.stats.paddle++;
+        this.voice('pad', PADDLE_SOUNDS); // a knock on the wall: the bass next door answers
+        this.robotLean = (this.dice() % 31) - 15;
+      },
+      lost: () => {},
+    });
+    this.ballX = b.x; this.ballY = b.y; this.ballVx = b.vx; this.ballVy = b.vy;
+    if (end === 'lost') this.loseBall();
+  }
+
+  // What the ball will sound like over the next `ahead` ms, if nothing moves but it: a ghost is sent ahead over a
+  // copy of the wall. Returns [{ at (ms from now), key, sounds }], up to its next touch of the paddle.
+  forecast(ahead) {
+    const out = [];
+    if (this.state !== PLAY || ahead <= 0) return out;
+    const b = { x: this.ballX, y: this.ballY, vx: this.ballVx, vy: this.ballVy };
+    const changed = new Map(); // r * COLS + c -> the kind it has become
+    const kind = (r, c) => (changed.has(r * COLS + c) ? changed.get(r * COLS + c) : this.wall[r][c]);
+    let t = 0, done = false;
+    const h = {
+      at: (x, y) => {
+        if (y < this.WALL_Y || y >= this.WALL_END || x < 0 || x >= W) return null;
+        const r = Math.floor((y - this.WALL_Y) / this.RH), c = Math.floor(x / CW);
+        return kind(r, c) !== EMPTY ? [r, c] : null;
+      },
+      brick: (r, c, dt) => {
+        const k = kind(r, c), at = t + dt;
+        if (k === STATIC || this.loose[r][c] > at) { // through it
+          changed.set(r * COLS + c, EMPTY);
+          out.push({ at, key: `b${r},${c}`, sounds: BREAK_SOUNDS(c) });
+          return false;
+        }
+        changed.set(r * COLS + c, k === CRACKED ? EMPTY : CRACKED);
+        out.push({ at, key: `b${r},${c}`, sounds: k === CRACKED ? BREAK_SOUNDS(c) : STONE_SOUNDS });
+        return true;
+      },
+      pad: this.padWant,
+      paddle: (dt) => { out.push({ at: t + dt, key: 'pad', sounds: PADDLE_SOUNDS }); done = true; },
+      lost: () => { done = true; },
+    };
+    while (t < ahead && !done && out.length < 6) {
+      const ms = Math.min(16, ahead - t);
+      if (this.fly(b, ms, h)) break;
+      t += ms;
+    }
+    return out.filter((e) => e.at <= ahead);
+  }
+
+  // A sound the ball makes on touching something. If it was already played ahead of time (to arrive with the
+  // touch through a slow speaker), it is not played again.
+  voice(key, sounds) {
+    const until = this.ahead.get(key);
+    if (until !== undefined && until >= this.clock) { this.ahead.delete(key); return; }
+    for (const f of sounds) this.emit(f.type, { ...f, key });
+  }
+
+  // play now what the ball is about to touch, `lag` ms early, so that it is heard at the touch
+  soundAhead() {
+    for (const [k, until] of this.ahead) if (until < this.clock) this.ahead.delete(k);
+    if (this.lag < 20) return;
+    for (const e of this.forecast(this.lag)) {
+      if (this.ahead.has(e.key)) continue;
+      this.ahead.set(e.key, this.clock + e.at + 250);
+      for (const f of e.sounds) this.emit(f.type, { ...f, key: e.key, early: e.at });
     }
   }
 
@@ -441,6 +526,11 @@ export class Game {
   // a break in reception (the stream stalled): a brick to static, unless a retune is under way
   gap() {
     if (this.askedMs <= 0) this.stats.staticGrown += this.crumble();
+  }
+
+  // how late the sound is heard, in ms: hit sounds are played that much ahead
+  setLag(ms) {
+    this.lag = Math.max(0, Math.min(600, ms || 0));
   }
 
   setSound(s) {
@@ -555,7 +645,8 @@ export class Game {
       case M_BALL: s.ball = (s.ball + 1) % 3; break;
       case M_MISS: s.miss = s.miss === 0 ? 1 : s.miss === 1 ? 3 : 0; break;
       case M_ALONE: s.waits = !s.waits; break;
-      default: s.away = !s.away; break;
+      case M_AWAY: s.away = !s.away; break;
+      default: s.lag = LAGS[(LAGS.indexOf(s.lag) + 1) % LAGS.length]; break;
     }
     this.emit('settings', { settings: { ...s } });
   }
@@ -589,6 +680,7 @@ export class Game {
   //          dial: tape pixels dragged on the glass, held: 'dial' | 'play' | null, lift: { zone, vx }, wheel }
   step(ms, inp = {}) {
     ms = Math.max(0, Math.min(120, ms));
+    this.clock += ms;
     const st = this.stats, set = this.settings;
     // an onset, as it is heard: the lowest standing brick of that band's column comes loose for a moment.
     // Nothing comes loose between stations: static has no onsets.
@@ -691,6 +783,7 @@ export class Game {
         if (this.menuOn || halted) break; // the menu is open, or the sound has stopped: the game waits
         this.playMs += ms;
         this.moveBall(ms);
+        if (this.state === PLAY) this.soundAhead();
         // a band the station has gone silent in for eight seconds sets again (a band it never uses does not)
         for (let c = 0; c < COLS; c++)
           if (this.quiet[c] > QUIET_GROW && this.sounded[c] && this.count[c] < ROWS && !this.dry && !this.askedMs) {

@@ -4,6 +4,7 @@
 // that misbehaves to order (e2e/fake-radio.mjs) and check that next door comes back, on the same station, and
 // that only a station that never plays is passed over.
 import { test, expect } from '@playwright/test';
+import { pressPlay } from './at.js';
 
 const RADIO = 'http://localhost:4180';
 const game = (page, f) => page.evaluate(f);
@@ -20,9 +21,7 @@ async function tuneTo(page, path) {
     const d = window.partyWall.door, f = d.fail.bind(d);
     d.fail = () => { window.fails++; window.why = (window.why || '') + new Error().stack.split('\n').slice(2, 5).join(' < ') + ' heard=' + d.heard + ' src=' + d.el.getAttribute('src') + ' | '; f(); };
   }, RADIO + path);
-  const box = await page.locator('#screen').boundingBox();
-  const y = await game(page, () => window.partyWall.game.MENU_Y + 6);
-  await page.mouse.click(box.x + (60 * box.width) / 240, box.y + (y * box.width) / 240); // PLAY: the sound comes on
+  await pressPlay(page); // PLAY: the sound comes on
   await page.waitForFunction(() => window.partyWall.door.ready);
   await game(page, () => window.partyWall.game.dialTo(0));
   await page.waitForFunction(() => window.partyWall.door.index === 0 && window.partyWall.door.playing, null, { timeout: 10000 });
@@ -69,9 +68,7 @@ for (const [what, path] of [['is not there', '/404'], ['will not let the page he
       const g = window.partyWall.game;
       g.stations = [{ name: 'TEST', url, ok: true, where: 'london' }, ...g.stations];
     }, RADIO + path);
-    const box = await page.locator('#screen').boundingBox();
-    const y = await game(page, () => window.partyWall.game.MENU_Y + 6);
-    await page.mouse.click(box.x + (60 * box.width) / 240, box.y + (y * box.width) / 240);
+    await pressPlay(page);
     await page.waitForFunction(() => window.partyWall.door.ready);
     await game(page, () => window.partyWall.game.dialTo(0));
     await expect.poll(() => game(page, () => window.partyWall.game.stations[0].ok), { timeout: 15000 }).toBe(false);

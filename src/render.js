@@ -4,7 +4,7 @@
 // what gets through, and under the room the set: a grille, the dial and a grip. Drawn pixel by pixel into a 32-bit
 // buffer (ImageData order: R, G, B, A in memory), in sixteen-bit colour.
 import { W, CW, COLS, ROWS, EMPTY, CRACKED, STATIC, THROUGH, PAD_W, BALL_R, M_ROWS, M_STAYS, M_BALL, M_MISS,
-  M_ALONE, M_AWAY, MENU_LINE, MENU_GAP, GLASS_H, NEEDLE_X, PITCH, HINT } from './game.js';
+  M_ALONE, M_AWAY, M_LAG, MENU_LINE, MENU_GAP, GLASS_H, NEEDLE_X, PITCH, HINT } from './game.js';
 import { glyph } from './font.js';
 
 // 8-bit channels squeezed through 5-6-5
@@ -126,14 +126,15 @@ export class Renderer {
   }
 
   drawMenu(g) {
-    const left = ['PLAY', 'NEXT DOOR', 'BALL', 'A MISS COSTS', 'LEFT ALONE', 'AWAY'];
+    const left = ['PLAY', 'NEXT DOOR', 'BALL', 'A MISS COSTS', 'LEFT ALONE', 'AWAY', 'SOUND LAG'];
     const ball = ['SLOW', 'STEADY', 'QUICK'];
     const s = g.settings;
     for (let r = 0; r < M_ROWS; r++) {
       const y = g.MENU_Y + MENU_GAP * MENU_LINE[r];
       const v = r === M_STAYS ? (s.wanders ? 'WANDERS' : 'STAYS') : r === M_BALL ? ball[s.ball] :
         r === M_MISS ? String(s.miss) : r === M_ALONE ? (s.waits ? 'WAITS' : 'PLAYS') :
-        r === M_AWAY ? (s.away ? 'PLAYS' : 'STOPS') : '';
+        r === M_AWAY ? (s.away ? 'PLAYS' : 'STOPS') :
+        r === M_LAG ? (s.lag === 'auto' ? 'AUTO' : s.lag ? `0.${s.lag / 100} S` : 'NONE') : '';
       const ink = r === g.menuRow ? INK.menuOn : INK.menuOff;
       if (r === g.menuRow) this.text(2, y, '>', INK.menuOn);
       this.text(16, y, left[r], ink);

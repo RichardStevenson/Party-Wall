@@ -75,6 +75,15 @@ to GitHub Pages.
 | `test/` | node tests; `test/fixtures/known-analysis.json` holds band levels and onsets from a known-good analysis, which the filter is checked against |
 | `e2e/` | browser tests |
 
+## Slow speakers
+
+Bluetooth headphones hear the sound a fifth of a second or more after it is made. The browser says how late
+(`AudioContext.outputLatency`), and with SOUND LAG on AUTO the game plays the ball's sounds that much early, by
+sending a ghost of the ball ahead over the wall, so that they are heard as it touches; and it shows what the music
+does to the wall that much late, so that the wall moves with what is heard. The figure is followed smoothly as it
+drifts or as the sound moves to another speaker (`src/lag.js`). Where a phone misjudges its own lag, SOUND LAG in the
+menu sets it by hand, from NONE to 0.4 seconds.
+
 ## Licence
 
 Copyright (C) 2026 Richard Stevenson.

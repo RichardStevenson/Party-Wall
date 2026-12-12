@@ -3,6 +3,7 @@
 // The very first visit: one tap on PLAY and next door's radio comes on, by itself, in every engine. Every live
 // station is pointed at the fake station (e2e/fake-radio.mjs), so whichever London station is drawn is one we serve.
 import { test, expect } from '@playwright/test';
+import { pressPlay } from './at.js';
 
 const RADIO = 'http://localhost:4180';
 const game = (page, f, arg) => page.evaluate(f, arg);
@@ -31,11 +32,7 @@ async function firstVisit(page, { first = '/ok', rest = '/ok', worklet = 0 } = {
       return tune(i, st);
     };
   }, [RADIO + first, RADIO + rest]);
-  const box = await page.locator('#screen').boundingBox();
-  const y = await game(page, () => window.partyWall.game.MENU_Y + 6);
-  const at = { x: box.x + (60 * box.width) / 240, y: box.y + (y * box.width) / 240 };
-  if (test.info().project.use.hasTouch) await page.touchscreen.tap(at.x, at.y);
-  else await page.mouse.click(at.x, at.y);
+  await pressPlay(page, test.info().project.use.hasTouch);
   return errors;
 }
 
@@ -78,10 +75,7 @@ test('the second visit starts where the first left off', async ({ page }) => {
   await page.reload();
   await page.waitForFunction(() => window.partyWall && window.partyWall.game.bricks === 112);
   await page.evaluate((url) => { for (const st of window.partyWall.game.stations) if (st.url) st.url = url; }, RADIO + '/ok');
-  const box = await page.locator('#screen').boundingBox();
-  const y = await game(page, () => window.partyWall.game.MENU_Y + 6);
-  if (test.info().project.use.hasTouch) await page.touchscreen.tap(box.x + (60 * box.width) / 240, box.y + (y * box.width) / 240);
-  else await page.mouse.click(box.x + (60 * box.width) / 240, box.y + (y * box.width) / 240);
+  await pressPlay(page, test.info().project.use.hasTouch);
   await expect.poll(() => through(page), { timeout: 8000 }).toBe(true);
   expect(await game(page, () => window.partyWall.game.label)).toBe(name);
 });

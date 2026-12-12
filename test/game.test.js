@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, W, COLS, ROWS, EMPTY, BRICK, CRACKED, STATIC, BUILD, SERVE, PLAY, THROUGH, M_PLAY, M_STAYS,
-  M_BALL, M_MISS, M_ALONE, M_AWAY, M_ROWS, MENU_LINE, MENU_GAP, BALL_R, PAD_W, NEEDLE_X, PITCH, GLASS_H, H_MIN, H_MAX,
+  M_BALL, M_MISS, M_ALONE, M_AWAY, M_LAG, LAGS, M_ROWS, MENU_LINE, MENU_GAP, BALL_R, PAD_W, NEEDLE_X, PITCH, GLASS_H, H_MIN, H_MAX,
   tapeLayout, hissAt, whistleAt } from '../src/game.js';
 import { stationList } from '../src/stations.js';
 import { WallFilter } from '../src/dsp.js';
@@ -264,7 +264,7 @@ test('the menu: tap a row to change it; it starts the game, and the settings com
   assert.equal(g.menuOn, true);
   const tap = (row) => ({ tap: { x: 150, y: g.MENU_Y + MENU_GAP * MENU_LINE[row] + 6 } });
   assert.equal(g.settings.away, false, 'out of sight, quiet: the default');
-  for (const [row, key, want] of [[M_STAYS, 'wanders', true], [M_BALL, 'ball', 2], [M_MISS, 'miss', 3], [M_ALONE, 'waits', true], [M_AWAY, 'away', true]]) {
+  for (const [row, key, want] of [[M_STAYS, 'wanders', true], [M_BALL, 'ball', 2], [M_MISS, 'miss', 3], [M_ALONE, 'waits', true], [M_AWAY, 'away', true], [M_LAG, 'lag', 0]]) {
     g.step(16, tap(row));
     assert.equal(g.settings[key], want, `row ${row}`);
     const s = g.takeEffects().find((e) => e.type === 'settings');
@@ -285,7 +285,7 @@ test('the menu by keys; Home opens it in play, and the game waits', () => {
   g.step(16, { rows: 2 });
   assert.equal(g.menuRow, 2);
   g.step(16, { rows: 10 });
-  assert.equal(g.menuRow, M_AWAY);
+  assert.equal(g.menuRow, M_LAG);
   g.step(16, { rows: -20 });
   assert.equal(g.menuRow, M_PLAY);
   g.step(16, { select: true });
