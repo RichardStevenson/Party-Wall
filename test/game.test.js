@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, W, COLS, ROWS, EMPTY, BRICK, CRACKED, STATIC, BUILD, SERVE, PLAY, THROUGH, M_PLAY, M_STAYS,
-  M_BALL, M_MISS, M_ALONE, M_AWAY, M_LAG, LAGS, M_ROWS, MENU_LINE, MENU_GAP, BALL_R, PAD_W, NEEDLE_X, PITCH, GLASS_H, H_MIN, H_MAX,
+  M_BALL, M_MISS, M_ALONE, M_AWAY, M_LAG, M_COUNT, LAGS, M_ROWS, MENU_LINE, MENU_GAP, BALL_R, PAD_W, NEEDLE_X, PITCH, GLASS_H, H_MIN, H_MAX,
   tapeLayout, hissAt, whistleAt } from '../src/game.js';
 import { stationList } from '../src/stations.js';
 import { WallFilter } from '../src/dsp.js';
@@ -262,7 +262,7 @@ test('skip retunes: the dial asks for the next station at once, while it slides 
 test('the menu: tap a row to change it; it starts the game, and the settings come out', () => {
   const g = new Game({ height: 420, seed: 3 });
   assert.equal(g.menuOn, true);
-  const tap = (row) => ({ tap: { x: 150, y: g.MENU_Y + MENU_GAP * MENU_LINE[row] + 6 } });
+  const tap = (row) => ({ tap: { x: 150, y: g.MENU_Y + g.MENU_GAP * MENU_LINE[row] + 6 } });
   assert.equal(g.settings.away, false, 'out of sight, quiet: the default');
   for (const [row, key, want] of [[M_STAYS, 'wanders', true], [M_BALL, 'ball', 2], [M_MISS, 'miss', 3], [M_ALONE, 'waits', true], [M_AWAY, 'away', true], [M_LAG, 'lag', 'auto+30']]) {
     g.step(16, tap(row));
@@ -273,8 +273,8 @@ test('the menu: tap a row to change it; it starts the game, and the settings com
   g.step(16, tap(M_BALL));
   assert.equal(g.settings.ball, 0, 'round again');
   assert.equal(g.menuRowAt(10, g.MENU_Y - 30), -1);
-  assert.equal(g.menuRowAt(10, g.MENU_Y + MENU_GAP * M_ROWS + 10), -1);
-  assert.ok(g.MENU_Y > g.WALL_END && g.MENU_Y + MENU_GAP * (M_ROWS - 1) + 14 < g.PAD_Y, 'the menu fits the room');
+  assert.equal(g.menuRowAt(10, g.MENU_Y + g.MENU_GAP * M_ROWS + 10), -1);
+  assert.ok(g.MENU_Y > g.WALL_END && g.MENU_Y + g.MENU_GAP * (M_ROWS - 1) + 14 < g.PAD_Y, 'the menu fits the room');
   g.step(16, tap(M_PLAY));
   assert.equal(g.menuOn, false);
 });
@@ -285,7 +285,7 @@ test('the menu by keys; Home opens it in play, and the game waits', () => {
   g.step(16, { rows: 2 });
   assert.equal(g.menuRow, 2);
   g.step(16, { rows: 10 });
-  assert.equal(g.menuRow, M_LAG);
+  assert.equal(g.menuRow, M_ROWS - 1);
   g.step(16, { rows: -20 });
   assert.equal(g.menuRow, M_PLAY);
   g.step(16, { select: true });
@@ -341,7 +341,7 @@ test('every screen: the room is the same, the zones add up, and the set has room
     assert.ok(g.GLASS_Y > g.SET_Y && g.GRILLE_Y >= g.GLASS_Y + GLASS_H && g.GRILLE_Y + 8 <= g.H, `the glass and the grille fit at ${g.H}`);
     assert.ok(g.H - (g.GLASS_Y + GLASS_H) >= 11, `the thumb has room under the dial at ${g.H}`);
     assert.ok(g.H - g.GRIP_Y <= 48, 'no dead grip');
-    assert.ok(g.MENU_Y > g.WALL_END && g.MENU_Y + MENU_GAP * (M_ROWS - 1) + 14 < g.PAD_Y);
+    assert.ok(g.MENU_Y > g.WALL_END && g.MENU_Y + g.MENU_GAP * (M_ROWS - 1) + 14 < g.PAD_Y);
   }
   // the phone's own bars come out of the air and the grip, not the room
   const a = new Game({ height: 489, menu: false }), b = new Game({ height: 489, menu: false, inset: { top: 20, bottom: 14 } });
@@ -507,4 +507,31 @@ test('the line in the air: on the first screen, gone with the first brick or aft
   for (let i = 0; i < 10; i++) { h.step(16, {}); if (h.state !== PLAY) { h.state = PLAY; } }
   assert.equal(h.hintMs, 0);
   assert.equal(h.hinting, false);
+});
+
+test('the way to what is counted: on the grip with the menu and on the first screen, and a tap on it opens the page', () => {
+  for (const h of [300, 340, 400, 489, 560]) {
+    const g = new Game({ height: h });
+    assert.ok(g.LINK_Y === null || (g.LINK_Y >= g.GRIP_Y && g.LINK_Y + 7 <= g.H - g.insetBottom), `on the grip at ${h}`);
+    let seen = false;
+    for (let t = 0; t < 9000 && !seen; t += 100) { g.step(100, {}); seen = g.linkY() !== null; }
+    assert.ok(seen || g.LINK_Y === null, `shown at ${h}`);
+    if (!seen) continue;
+    g.takeEffects();
+    g.step(16, { tap: { x: 120, y: g.linkY() + 3 } });
+    assert.ok(g.takeEffects().some((e) => e.type === 'privacy'), `opens the page at ${h}`);
+    assert.ok(g.menuOn, 'and nothing else happens');
+  }
+});
+
+test('VISITS: tapped, it stops counting; a browser that asks not to be tracked is never counted, whatever is tapped', () => {
+  const g = new Game({});
+  assert.equal(g.settings.counted, true);
+  g.menuSelect(M_COUNT);
+  assert.equal(g.settings.counted, false);
+  g.menuSelect(M_COUNT);
+  assert.equal(g.settings.counted, true);
+  g.notTracked = true;
+  g.menuSelect(M_COUNT);
+  assert.equal(g.settings.counted, true, 'the browser\'s no stands; the row says NOT COUNTED');
 });

@@ -87,6 +87,13 @@ are followed smoothly as they drift or as the sound moves to another speaker, an
 at the wrong speed is not believed (`src/lag.js`). Bluetooth delay reports are often a guess, so AUTO+30MS, AUTO+60MS
 and AUTO-30MS take the browser's word and correct it; the menu can also set the lag outright, from NONE to 0.4 seconds.
 
+## What is counted
+
+Visits are counted with Cloudflare Web Analytics, which sets no cookie and keeps nothing on the phone
+(`src/count.js`). A line on the grip, on the first screen and with the menu, leads to `privacy.html`, which says
+what is sent and to whom. VISITS in the menu stops it, and a browser that asks sites not to track it (Global
+Privacy Control, Do Not Track) is never counted. Test browsers and copies off the real site are not counted either.
+
 ## Licence
 
 Copyright (C) 2026 Richard Stevenson.
