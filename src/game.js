@@ -38,6 +38,8 @@ const PACE = [78, 100, 126];
 const FRICTION = 3.5; // the tape's slowing, per second
 const COAST_MIN = 40; // tape pixels a second under which a coasting tape settles on a station
 const DWELL_MS = 250, NEAR = 10;
+const HINT_MS = 20000;
+export const HINT = 'QUIET AT FIRST. TURN IT UP.';
 
 export function rng32(seed = 2463534242) {
   let s = seed >>> 0 || 1;
@@ -77,7 +79,9 @@ export function whistleAt(d) {
 export const DEFAULT_SETTINGS = { wanders: false, ball: 1, miss: 1, waits: false, away: false };
 
 export class Game {
-  constructor({ height = 300, seed = 2463534242, settings = {}, menu = true, robotOnly = false, inset = {} } = {}) {
+  // sound: 'off' before the page may make any (the set is switched off), 'on', or 'stopped' when the browser has
+  // silenced it while in sight (the set goes dark, the ball waits, and the air asks for a tap)
+  constructor({ height = 300, seed = 2463534242, settings = {}, menu = true, robotOnly = false, inset = {}, sound = 'on' } = {}) {
     this.dice = rng32(seed);
     this.H = 0;
     this.resize(height, inset);
@@ -118,6 +122,9 @@ export class Game {
     this.needle = 0; this.vel = 0; this.dialHeld = false; this.coast = false; this.target = -1;
     this.dwell = 0; this.asked = -1; this.placed = false;
     this.hiss = 0; this.whistle = 0; this.nearest = -1;
+    this.sound = sound;
+    this.warm = sound === 'on' ? 1 : 0; // the lamp, warming up as the set comes on
+    this.hintMs = HINT_MS; // how long the line in the air stays once play starts
     this.settings = { ...DEFAULT_SETTINGS, ...settings };
     if (robotOnly) this.settings.wanders = true;
     this.menuOn = menu && !robotOnly;
@@ -427,6 +434,15 @@ export class Game {
     if (this.askedMs <= 0) this.stats.staticGrown += this.crumble();
   }
 
+  setSound(s) {
+    this.sound = s;
+  }
+
+  // the line in the air: on the first screen, until the first brick breaks or a while into play, and with the menu
+  get hinting() {
+    return this.menuOn || (this.hintMs > 0 && this.stats.broken === 0 && !this.robotOnly);
+  }
+
   setDry(dry) {
     this.dry = !!dry;
   }
@@ -520,7 +536,12 @@ export class Game {
   menuSelect(row) {
     const s = this.settings;
     switch (row) {
-      case M_PLAY: this.menuOn = false; return;
+      case M_PLAY:
+        this.menuOn = false;
+        // two knocks, past the wall and always as loud: something to set the volume by
+        this.emit('strike', { hz: 330, amp: 3000, fall: 9, sure: true, again: 180 });
+        this.emit('vibrate', { ms: [8, 172, 8] });
+        return;
       case M_STAYS: s.wanders = !s.wanders; break;
       case M_BALL: s.ball = (s.ball + 1) % 3; break;
       case M_MISS: s.miss = s.miss === 0 ? 1 : s.miss === 1 ? 3 : 0; break;
@@ -578,6 +599,9 @@ export class Game {
     }
     if (fresh) this.hotWas = this.hotNow;
     this.labelMs = Math.max(0, this.labelMs - ms);
+    this.warm = this.sound === 'on' ? Math.min(1, this.warm + ms / 400) : Math.max(0, this.warm - ms / 200);
+    const halted = this.sound === 'stopped'; // silenced while in sight: the game waits for a tap
+    if (this.state === PLAY && !this.menuOn && !halted) this.hintMs = Math.max(0, this.hintMs - ms);
     this.askedMs = Math.max(0, this.askedMs - ms);
     this.menuMs += ms;
     if (this.menuOn && this.menuMs > 30000 && !set.waits) this.menuOn = false;
@@ -650,11 +674,11 @@ export class Game {
       case SERVE:
         this.ballX = this.padX;
         this.ballY = this.PAD_Y - BALL_R - 1;
-        if (this.state === SERVE && this.menuOn) this.stateMs = 0;
+        if (this.state === SERVE && (this.menuOn || halted)) this.stateMs = 0;
         if (this.state === SERVE && this.stateMs > (this.robot ? 900 : 2500)) this.launch();
         break;
       case PLAY:
-        if (this.menuOn) break; // the menu is open: the game waits
+        if (this.menuOn || halted) break; // the menu is open, or the sound has stopped: the game waits
         this.playMs += ms;
         this.moveBall(ms);
         // a band the station has gone silent in for eight seconds sets again (a band it never uses does not)

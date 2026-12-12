@@ -2,7 +2,7 @@
 // what gets through, and under the room the set: a grille, the dial and a grip. Drawn pixel by pixel into a 32-bit
 // buffer (ImageData order: R, G, B, A in memory), in sixteen-bit colour.
 import { W, CW, COLS, ROWS, EMPTY, CRACKED, STATIC, THROUGH, PAD_W, BALL_R, M_ROWS, M_STAYS, M_BALL, M_MISS,
-  M_ALONE, M_AWAY, MENU_LINE, MENU_GAP, GLASS_H, NEEDLE_X, PITCH } from './game.js';
+  M_ALONE, M_AWAY, MENU_LINE, MENU_GAP, GLASS_H, NEEDLE_X, PITCH, HINT } from './game.js';
 import { glyph } from './font.js';
 
 // 8-bit channels squeezed through 5-6-5
@@ -161,7 +161,7 @@ export class Renderer {
       const slot = (y - g.GRILLE_Y) % 3 === 2;
       for (let x = 0; x < W; x++) {
         const c = Math.floor(x / CW), xin = x % CW;
-        put(x, y, slot || xin < 2 || xin > 12 ? INK.slot : INK.light[Math.min(31, lit[c + 1] >> 3)]);
+        put(x, y, slot || xin < 2 || xin > 12 ? INK.slot : INK.light[Math.min(31, Math.round((lit[c + 1] >> 3) * g.warm))]);
       }
     }
     // the grip: ribbed, under the thumb
@@ -181,7 +181,7 @@ export class Renderer {
     const { buf, vw, ox, oy } = this;
     const y0 = g.GLASS_Y, y1 = y0 + GLASS_H;
     const put = (x, y, ink) => { if (x >= 0 && x < W) buf[(oy + y) * vw + ox + x] = ink; };
-    const lamp = Math.max(0, Math.min(31, Math.round((6 + 25 * g.lock) * (1 - 0.75 * g.hiss))));
+    const lamp = Math.max(0, Math.min(31, Math.round((6 + 25 * g.lock) * (1 - 0.75 * g.hiss) * g.warm))); // off with the set
     for (let y = y0; y < y1; y++) {
       const fromMid = Math.abs(y - (y0 + y1) / 2) / (GLASS_H / 2);
       const ink = INK.lamp[Math.max(0, Math.round(lamp * (1 - 0.45 * fromMid)))];
@@ -214,7 +214,7 @@ export class Renderer {
     const n = Math.round(g.hiss * 140);
     for (let i = 0; i < n; i++) put(1 + (this.rand() % (W - 2)), y0 + 1 + (this.rand() % (GLASS_H - 2)), STATIC_INK[8 + (this.rand() % 20)]);
     // the needle: fixed, lit as the station locks
-    const needle = INK.amber[Math.min(31, 12 + Math.round(19 * g.lock * (1 - g.hiss)))];
+    const needle = g.warm < 0.5 ? INK.legend : INK.amber[Math.min(31, 12 + Math.round(19 * g.lock * (1 - g.hiss)))];
     for (let y = y0 + 29; y < y1 - 1; y++) { put(NEEDLE_X, y, needle); if (y < y0 + 31) { put(NEEDLE_X - 1, y, needle); put(NEEDLE_X + 1, y, needle); } }
   }
 
@@ -222,7 +222,7 @@ export class Renderer {
   drawRadio(g) {
     const t = g.layout();
     const off = t.pos.length && g.nearest >= 0 ? g.needle - t.pos[g.nearest] : 0;
-    const turn = g.dry ? 0 : Math.cos((Math.PI * off) / PITCH);
+    const turn = g.dry || g.sound === 'stopped' ? 0 : Math.cos((Math.PI * off) / PITCH);
     const w = Math.round(24 * Math.abs(turn)), h = 16;
     const bottom = g.WALL_END - 1, x = NEEDLE_X - (w >> 1), y = bottom - h + 1;
     const bright = Math.max(0, Math.min(31, Math.round((11 + 20 * g.lock) * (1 - 0.65 * g.hiss))));
@@ -327,14 +327,20 @@ export class Renderer {
     this.drawSet(g, lit);
     // the constellation: two lines when the sound holds, a cloud when not
     const pts = g.points, np = pts.length;
-    let dots = 0;
-    for (let j = 0; j < np && !g.dry; j++) {
+    const on = g.sound === 'on';
+    let dots = on ? 0 : -1; // the set off: an empty sky
+    for (let j = 0; j < np && !g.dry && on; j++) {
       if (Number.isNaN(pts[j])) continue;
       this.dot((j * W) / np, Math.round(WY * 0.42 + pts[j] * WY * 0.27), INK.white);
       dots++;
     }
     if (!dots) // no signal: the cloud
       for (let j = 0; j < 50; j++) this.dot(this.rand() % W, Math.round(WY * 0.42 + ((this.rand() % 2000) / 1000 - 1) * WY * 0.3), INK.white);
+    if (g.sound === 'stopped') { // silenced in sight: a tap brings it back
+      if (Math.floor(performance.now() / 500) % 2 === 0) this.text(NEEDLE_X - 18, Math.round(WY * 0.42) - 7, 'TAP', INK.menuHot);
+    } else if (g.hinting && WY >= 20) {
+      this.text(Math.floor((W - 6 * HINT.length) / 2) + 1, Math.round(WY * 0.42) - 3, HINT, INK.menuOff, 1);
+    }
     if (g.state === THROUGH && !g.menuOn) this.drawRadio(g);
     for (const b of g.bits) {
       const ink = BIT_INK[b.ink] || INK.white;

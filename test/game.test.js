@@ -457,3 +457,52 @@ test('a finger held still opens the menu only with no ball in flight; a key open
   g.step(16, { hold: true });
   assert.equal(g.menuOn, true, 'waiting to serve: a hold is the menu');
 });
+
+test('PLAY knocks twice, past the wall: something to set the volume by', () => {
+  const g = new Game({ seed: 3 });
+  g.step(16, { tap: { x: 60, y: g.MENU_Y + 6 } });
+  const knocks = g.takeEffects().filter((e) => e.type === 'strike' && e.hz === 330);
+  assert.equal(knocks.length, 1);
+  assert.equal(knocks[0].again, 180, 'twice: the second a beat after the first is heard');
+  assert.equal(knocks[0].sure, true, 'held until the sound is ready');
+});
+
+test('the browser stopped the sound in sight: the ball waits until it is back', () => {
+  const g = built();
+  g.robot = false; g.idleMs = 0;
+  g.launch();
+  g.setSound('stopped');
+  const at = [g.ballX, g.ballY];
+  for (let i = 0; i < 30; i++) g.step(16, {});
+  assert.deepEqual([g.ballX, g.ballY], at);
+  assert.equal(g.state, PLAY);
+  g.setSound('on');
+  g.step(16, {});
+  assert.notDeepEqual([g.ballX, g.ballY], at);
+  // nor is a ball served into silence
+  const h = built();
+  h.state = SERVE; h.robot = false; h.setSound('stopped');
+  for (let i = 0; i < 300; i++) h.step(16, {});
+  assert.equal(h.state, SERVE);
+});
+
+test('the line in the air: on the first screen, gone with the first brick or after a while, back with the menu', () => {
+  const g = new Game({ seed: 3, sound: 'off' });
+  assert.equal(g.hinting, true);
+  assert.equal(g.warm, 0, 'the set starts off');
+  g.setSound('on');
+  for (let i = 0; i < 30; i++) g.step(16, {});
+  assert.equal(g.warm, 1, 'and warms up');
+  g.menuOn = false;
+  assert.equal(g.hinting, true);
+  g.stats.broken = 1;
+  assert.equal(g.hinting, false);
+  g.menuOn = true;
+  assert.equal(g.hinting, true);
+  const h = built();
+  h.state = PLAY; h.robot = false;
+  h.hintMs = 100;
+  for (let i = 0; i < 10; i++) { h.step(16, {}); if (h.state !== PLAY) { h.state = PLAY; } }
+  assert.equal(h.hintMs, 0);
+  assert.equal(h.hinting, false);
+});

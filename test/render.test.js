@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { Game, W, COLS, ROWS, EMPTY, STATIC, CRACKED, BUILD, PLAY, THROUGH, NEEDLE_X, PITCH, tapeLayout } from '../src/game.js';
+import { Game, W, COLS, ROWS, EMPTY, STATIC, CRACKED, BUILD, PLAY, THROUGH, NEEDLE_X, PITCH, HINT, tapeLayout } from '../src/game.js';
 import { Renderer, INK, STATIC_INK, rgb } from '../src/render.js';
 import { stationList, LIVE } from '../src/stations.js';
 import { glyph, FONT } from '../src/font.js';
@@ -227,4 +227,44 @@ test('the picture is as it was (golden)', () => {
   const file = new URL('./fixtures/golden.json', import.meta.url);
   if (process.env.UPDATE_GOLDEN || !existsSync(file)) writeFileSync(file, JSON.stringify({ picture: hash }) + '\n');
   assert.equal(hash, JSON.parse(readFileSync(file)).picture, 'run with UPDATE_GOLDEN=1 after a change to the picture you meant');
+});
+
+test('before the first touch the set is off: dark glass and grille, an empty sky, and the line', () => {
+  const g = new Game({ height: 489, sound: 'off', seed: 4 });
+  g.stations = stationList();
+  g.show.fill(31); g.lock = 1;
+  for (const row of g.wall) row.fill(EMPTY);
+  g.recount();
+  const r = new Renderer(240, 489, g);
+  r.draw(g);
+  assert.equal(at(r, g, 4 * 15 + 7, g.GRILLE_Y + 1), INK.light[0], 'the grille is dark');
+  assert.equal(at(r, g, 30, g.GLASS_Y + 20), INK.lamp[0], 'the lamp is out');
+  let white = 0, line = 0;
+  for (let y = 0; y < g.WALL_Y; y++) for (let x = 0; x < W; x++) {
+    const v = at(r, g, x, y);
+    if (v === INK.white) white++;
+    if (v === INK.menuOff) line++;
+  }
+  assert.equal(white, 0, 'no stars yet');
+  assert.ok(line > 60 && HINT.length * 6 < W, `the line is written: ${line}`);
+  g.setSound('on');
+  for (let i = 0; i < 30; i++) g.step(16, {});
+  g.menuOn = false; g.stats.broken = 3;
+  r.draw(g);
+  assert.ok((at(r, g, 4 * 15 + 7, g.GRILLE_Y + 1) & 0xff) > 0, 'on: the grille lights');
+  let still = 0;
+  for (let y = 0; y < g.WALL_Y; y++) for (let x = 0; x < W; x++) still += at(r, g, x, y) === INK.menuOff;
+  assert.equal(still, 0, 'and the line has gone');
+});
+
+test('stopped in sight: TAP in the air, in the menu amber and nothing else new', () => {
+  const g = new Game({ height: 489, seed: 4, menu: false });
+  g.setSound('stopped');
+  const r = new Renderer(240, 489, g);
+  const now = performance.now;
+  performance.now = () => 0; // the blink's lit half
+  try { r.draw(g); } finally { performance.now = now; }
+  let hot = 0;
+  for (let y = 0; y < g.WALL_Y; y++) for (let x = 0; x < W; x++) hot += at(r, g, x, y) === INK.menuHot;
+  assert.ok(hot > 40, `TAP: ${hot}`);
 });

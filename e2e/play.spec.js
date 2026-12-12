@@ -148,6 +148,8 @@ test('out of sight it goes quiet and lets the stream go; back in sight it plays 
   }, h);
   await hide(true);
   await expect.poll(() => game(page, () => window.partyWall.door.ctx.state)).toBe('suspended');
+  await page.waitForTimeout(1000);
+  expect(await game(page, () => window.partyWall.game.sound)).not.toBe('stopped'); // a deliberate quiet is no fault
   await hide(false);
   await expect.poll(() => game(page, () => window.partyWall.door.ctx.state)).toBe('running');
   // AWAY: PLAYS keeps it going
@@ -156,6 +158,30 @@ test('out of sight it goes quiet and lets the stream go; back in sight it plays 
   await page.waitForTimeout(300);
   expect(await game(page, () => window.partyWall.door.ctx.state)).toBe('running');
   await hide(false);
+  expect(errors).toEqual([]);
+});
+
+test('the set starts switched off, PLAY knocks twice, and a sound stopped by the browser stops the ball until a tap', async ({ page }) => {
+  const errors = await open(page);
+  expect(await game(page, () => window.partyWall.game.sound)).toBe('off');
+  expect(await game(page, () => window.partyWall.game.hinting)).toBe(true);
+  await page.evaluate(() => { // count what goes to the audio thread
+    const d = window.partyWall.door, send = d.send.bind(d);
+    window.sent = [];
+    d.send = (m) => { window.sent.push(m); return send(m); };
+  });
+  await start(page);
+  await expect.poll(() => game(page, () => window.partyWall.game.sound)).toBe('on');
+  await expect.poll(() => page.evaluate(() => window.sent.filter((m) => m.type === 'strike' && m.hz === 330).length)).toBe(2);
+  // the browser suspends the sound while the page is in sight
+  await game(page, () => { const g = window.partyWall.game; g.robot = false; g.launch(); });
+  await page.evaluate(() => window.partyWall.door.ctx.suspend());
+  await expect.poll(() => game(page, () => window.partyWall.game.sound), { timeout: 3000 }).toBe('stopped');
+  const at = await game(page, () => [window.partyWall.game.ballX, window.partyWall.game.ballY]);
+  await page.waitForTimeout(500);
+  expect(await game(page, () => [window.partyWall.game.ballX, window.partyWall.game.ballY])).toEqual(at);
+  await tapGame(page, 200, await game(page, () => window.partyWall.game.WALL_Y - 10)); // a tap in the air, where TAP is
+  await expect.poll(() => game(page, () => window.partyWall.game.sound)).toBe('on');
   expect(errors).toEqual([]);
 });
 

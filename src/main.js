@@ -22,6 +22,7 @@ const game = new Game({
   seed: (Math.random() * 2 ** 32) >>> 0,
   settings: { ...DEFAULT_SETTINGS, ...(kept.settings || {}) },
   menu: params.get('menu') !== '0',
+  sound: 'off', // until the first touch
 });
 game.stations = stationList({ live });
 
@@ -117,6 +118,7 @@ const input = new Input(canvas, {
   onFirst: () => {
     // the first touch: next door's radio comes on (the sound itself is allowed as the finger lifts: see kick)
     door.unlock();
+    unlockedAt = performance.now();
     tuneTo(firstStation());
     wake();
   },
@@ -155,6 +157,16 @@ function greet(i) {
 }
 let lastNear = -1;
 
+// a knock that must be heard: after `delay` ms, or as soon as the sound is ready (the first touch starts it)
+function knock(f, delay, tries = 0) {
+  setTimeout(() => {
+    if (door.ready && door.ctx.state === 'running') {
+      door.send({ type: 'strike', hz: f.hz, amp: f.amp, fall: f.fall });
+      if (f.again) knock({ ...f, again: 0 }, f.again); // and again, a beat after the first was heard
+    } else if (tries < 60) knock(f, 50, tries + 1);
+  }, delay);
+}
+
 let lastWall = '', lastDial = '';
 function carryOut(effects) {
   for (const f of effects) {
@@ -176,7 +188,10 @@ function carryOut(effects) {
         }
         break;
       }
-      case 'strike': if (door.ready) door.send(f); break;
+      case 'strike':
+        if (f.sure) knock(f, 0); // must be heard: waits for the sound to be ready
+        else if (door.ready) door.send(f);
+        break;
       case 'burst': if (door.ready) door.send(f); break;
       case 'choose': if (door.ctx) tuneTo(f.index); break;
       case 'settings': save({ settings: f.settings }); break;
@@ -186,9 +201,18 @@ function carryOut(effects) {
 }
 
 let last = performance.now();
+// is the set on? Only our own silences can be known: none yet, or the browser has stopped it while in sight
+let unlockedAt = 0;
+function soundState() {
+  if (!door.ctx) return 'off';
+  if (door.ctx.state === 'running' || document.visibilityState === 'hidden' || door.asleep) return 'on';
+  return performance.now() - unlockedAt < 800 ? 'on' : 'stopped'; // the first touch's lift is about to start it
+}
+
 function frame(now) {
   const ms = now - last;
   last = now;
+  game.setSound(soundState());
   game.step(ms, input.take(Math.min(ms, 120)));
   carryOut(game.takeEffects());
   renderer.draw(game);
