@@ -23,5 +23,9 @@ export default defineConfig({
     { name: 'iphone', use: { ...devices['iPhone 14'] } },
     // the smallest phone still sold: the set has least room here
     { name: 'small', use: { ...devices['iPhone SE'] }, grepInvert: /@live|@soak|smoothly/ },
+    // Firefox (Gecko): the stream, the worklet and first use. Its autoplay rules cannot be emulated by Playwright,
+    // so sound is allowed; the null audio backend lets it run with no sound card.
+    { name: 'firefox', testMatch: /first|drops/, grepInvert: /@live|@soak/,
+      use: { ...devices['Desktop Firefox'], launchOptions: { firefoxUserPrefs: { 'media.autoplay.default': 0, 'media.cubeb.backend': 'null' } } } },
   ],
 });

@@ -53,8 +53,9 @@ npm ci
 npm test               # rules, filter, onsets, picture, input (node)
 npm run build          # dist/
 npm run serve          # http://localhost:8080
-npx playwright test    # in emulated phones: Android (Chrome), iPhone (WebKit), a small iPhone
+npx playwright test    # in emulated phones, Android (Chrome), iPhone and a small iPhone (WebKit), and in Firefox
 E2E_LIVE=1 npx playwright test -g @live --project android   # real stations, through the wall
+WEBKIT_AUDIO=1 npx playwright test   # with a sound server running (pulseaudio), WebKit plays the stations too
 ```
 
 On every push to `main`, the workflow in `.github/workflows/pages.yml` runs all of the tests and then publishes `dist/`

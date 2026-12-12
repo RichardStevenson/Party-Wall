@@ -58,8 +58,52 @@ export class NextDoor {
     this.el.setAttribute('playsinline', '');
     // made now, inside the gesture, and left unconnected: nothing is heard but through the wall
     this.source = this.ctx.createMediaElementSource(this.el);
+    // Listen to the stream from the start: on a first visit the worklet is still downloading when the first
+    // station is asked for, and a station that starts before it arrives must not be missed (and called dead).
+    const el = this.el;
+    el.addEventListener('playing', () => {
+      this.playing = true;
+      this.blocked = false;
+      this.silentMs = 0;
+      this.tries = 0;
+      this.downSince = 0;
+      if (this.pending) {
+        this.pending = false;
+        if (!this.heard) this.onTuned(this.index); // back after a drop: no need to announce it again
+        this.heard = true;
+      }
+    });
+    const down = () => {
+      if (!this.isStream() || this.asleep) return;
+      if (this.playing && !this.pending) this.onGap();
+      this.playing = false;
+      if (!this.downSince) this.downSince = performance.now();
+    };
+    el.addEventListener('waiting', down);
+    el.addEventListener('stalled', down);
+    // the server hung up, or the connection broke: get it back (or, if it never played, it is no station)
+    el.addEventListener('ended', () => { if (this.isStream() && !this.asleep) this.drop(); });
+    el.addEventListener('error', () => { if (this.isStream() && !this.asleep && el.getAttribute('src')) this.drop(); });
+    // a pause we did not ask for (another app took the sound for a moment): play on
+    el.addEventListener('pause', () => {
+      if (!this.isStream() || this.asleep || !this.want || el.ended) return;
+      el.play().catch(() => { this.blocked = true; });
+    });
+
     this.ctx.resume().catch(() => {});
-    this.unlocking = this.ctx.audioWorklet.addModule(this.workletUrl).then(() => {
+    if (!this.ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') {
+      // an old browser with no worklets: next door plays as it is, with no wall to hear it through
+      this.bare = true;
+      this.source.connect(this.ctx.destination);
+      this.unlocking = Promise.resolve();
+      return this.unlocking;
+    }
+    // the wall's worklet: on a first visit it is downloaded now, and a patchy connection may need a second go
+    const load = (tries) => this.ctx.audioWorklet.addModule(this.workletUrl).catch((e) => {
+      if (tries >= 4) throw e;
+      return new Promise((r) => setTimeout(r, 800 * (tries + 1))).then(() => load(tries + 1));
+    });
+    this.unlocking = load(0).then(() => {
       this.node = new AudioWorkletNode(this.ctx, 'party-wall', {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
       });
@@ -68,36 +112,8 @@ export class NextDoor {
       this.queue = [];
       this.source.connect(this.node);
       this.node.connect(this.ctx.destination);
-      const el = this.el;
-      el.addEventListener('playing', () => {
-        this.playing = true;
-        this.blocked = false;
-        this.silentMs = 0;
-        this.tries = 0;
-        this.downSince = 0;
-        if (this.pending) {
-          this.pending = false;
-          if (!this.heard) this.onTuned(this.index); // back after a drop: no need to announce it again
-          this.heard = true;
-        }
-      });
-      const down = () => {
-        if (!this.isStream() || this.asleep) return;
-        if (this.playing && !this.pending) this.onGap();
-        this.playing = false;
-        if (!this.downSince) this.downSince = performance.now();
-      };
-      el.addEventListener('waiting', down);
-      el.addEventListener('stalled', down);
-      // the server hung up, or the connection broke: get it back (or, if it never played, it is no station)
-      el.addEventListener('ended', () => { if (this.isStream() && !this.asleep) this.drop(); });
-      el.addEventListener('error', () => { if (this.isStream() && !this.asleep && el.getAttribute('src')) this.drop(); });
-      // a pause we did not ask for (another app took the sound for a moment): play on
-      el.addEventListener('pause', () => {
-        if (!this.isStream() || this.asleep || !this.want || el.ended) return;
-        el.play().catch(() => { this.blocked = true; });
-      });
     });
+    this.unlocking.catch(() => {});
     return this.unlocking;
   }
 
@@ -112,9 +128,10 @@ export class NextDoor {
       el.play().then(() => { this.blocked = false; }).catch(() => {});
   }
 
-  // the stream is meant to be playing and is not (starting, or dropped and coming back): heard as tuning static
+  // the stream is meant to be playing and is not (starting, or dropped and coming back): heard as tuning static.
+  // Some browsers say a cut stream is still playing and pass on silence; a second of nothing at all counts too.
   get tuning() {
-    return this.isStream() && !this.asleep && (this.pending || (this.want && !this.playing));
+    return this.isStream() && !this.asleep && (this.pending || (this.want && (!this.playing || this.silentMs > 1000)));
   }
 
   isStream() {

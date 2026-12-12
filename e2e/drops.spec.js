@@ -8,7 +8,7 @@ import { test, expect } from '@playwright/test';
 const RADIO = 'http://localhost:4180';
 const game = (page, f) => page.evaluate(f);
 
-test.skip(({ browserName }) => browserName === 'webkit', 'the Linux WebKit build has no MP3 decoder');
+test.skip(({ browserName }) => browserName === 'webkit' && !process.env.WEBKIT_AUDIO, 'WebKit here decodes MP3 only with a sound server running (WEBKIT_AUDIO=1)');
 
 async function tuneTo(page, path) {
   await page.goto('/?live=0');
@@ -103,7 +103,18 @@ test('another app takes the sound for a moment (the stream is paused under us): 
 test('a dropped station comes back while the dial is left alone, and its static covers the gap', async ({ page }) => {
   test.setTimeout(60000);
   await tuneTo(page, '/cut/2');
-  await expect.poll(() => game(page, () => window.partyWall.door.tuning), { timeout: 15000 }).toBe(true); // dropped
-  await expect.poll(() => game(page, () => window.partyWall.door.hiss)).toBe(1); // heard as tuning static, not silence
-  await expect.poll(() => game(page, () => window.partyWall.door.playing), { timeout: 15000 }).toBe(true);
+  // every frame: if the stream is down, what is heard is tuning static, never silence (two frames' grace)
+  await page.evaluate(() => {
+    window.downFrames = 0; window.silentFrames = 0;
+    let behind = 0;
+    const look = () => {
+      const d = window.partyWall.door;
+      if (d.tuning) { window.downFrames++; behind = d.hiss === 1 ? 0 : behind + 1; if (behind > 2) window.silentFrames++; }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await expect.poll(() => game(page, () => window.partyWall.door.reconnects), { timeout: 20000 }).toBeGreaterThan(0);
+  await expect.poll(() => game(page, () => window.partyWall.door.playing && !window.partyWall.door.tuning), { timeout: 15000 }).toBe(true);
+  expect(await game(page, () => window.silentFrames)).toBe(0);
 });

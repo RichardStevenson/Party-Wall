@@ -8,7 +8,7 @@ import { test, expect } from '@playwright/test';
 const RADIO = 'http://localhost:4180';
 const game = (page, f, arg) => page.evaluate(f, arg);
 
-test.skip(({ browserName }) => browserName === 'webkit', 'the Linux WebKit build has no MP3 decoder');
+test.skip(({ browserName }) => browserName === 'webkit' && !process.env.WEBKIT_AUDIO, 'WebKit here decodes MP3 only with a sound server running (WEBKIT_AUDIO=1)');
 
 async function storm(page, seconds, seed) {
   const errors = [];

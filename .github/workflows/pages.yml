@@ -27,11 +27,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npx playwright install --with-deps webkit
+      - run: npx playwright install --with-deps webkit firefox
+      # a sound card that is not there: WebKit and Firefox play next door's radio into it
+      - run: |
+          sudo apt-get install -y -q pulseaudio
+          pulseaudio --start --exit-idle-time=-1 -n -L module-null-sink -L module-native-protocol-unix
       - run: npm run build
       - run: npx playwright test
         env:
           CI: '1'
+          WEBKIT_AUDIO: '1'
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
