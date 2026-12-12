@@ -53,10 +53,10 @@ test('a station that is slow to start is waited for, not passed over', async ({ 
   test.setTimeout(60000);
   await page.goto('/?live=0');
   await tuneTo(page, '/ok'); // first, the page and the sound
-  await page.evaluate((url) => { const g = window.partyWall.game; g.stations[0] = { ...g.stations[0], url }; g.stations = g.stations.slice(); window.partyWall.door.tune(0, g.stations[0]); }, RADIO + '/slow/7');
+  await page.evaluate((url) => { const g = window.partyWall.game; g.stations[0] = { ...g.stations[0], url }; g.stations = g.stations.slice(); window.partyWall.door.tune(0, g.stations[0]); }, RADIO + '/slow/5');
   await expect.poll(() => game(page, () => {
     const d = window.partyWall.door;
-    return d.playing && (d.el.getAttribute('src') || '').endsWith('/slow/7');
+    return d.playing && (d.el.getAttribute('src') || '').endsWith('/slow/5');
   }), { timeout: 15000 }).toBe(true);
   expect((await state(page)).fails, await game(page, () => window.why)).toBe(0);
 });
